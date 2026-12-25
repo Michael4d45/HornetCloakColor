@@ -129,3 +129,39 @@ class DetectorTests(unittest.TestCase):
         desk.draw = desk.remember = Mock()
         desk.copy_region(True)
         self.assertEqual(int(desk.draft.sum()), 32 * 32 * 255)
+
+    def test_regions_512px_seam_matches_full_image_and_drops_constant_density_column(self):
+        # Place masked cloak pixels on left of x=512 seam and unmasked red cloth on right of x=512 seam.
+        art = np.zeros((32, 544, 4), np.uint8)
+        art[8:24, 504:520] = [200, 60, 70, 255]
+        mask = np.zeros((32, 544), np.uint8)
+        mask[8:24, 504:512] = 255
+
+        coords, x, _, _ = detector.regions(self.src, art, mask, index=self.index)
+        # 45 base + 13 non-trivial densities + 14 nbr_mean + 14 nbr_max + 1 motion = 87
+        self.assertEqual(x.shape[1], 87)
+
+        full_base = detector.features(art, mask).reshape(1, 17, 45)
+        for tx, ty in coords:
+            row = x[coords.index((tx, ty)), :45]
+            np.testing.assert_allclose(row, full_base[ty, tx], atol=1e-5)
+
+        # Tile (16, 0) starts at x=512; near_cloak (feature 44) must see the cloak across the 512px seam.
+        right_tile = x[coords.index((16, 0)), :45]
+        self.assertGreater(float(right_tile[44]), 0.0)
+
+    def test_rank_preserves_unclipped_ranking_logit_order(self):
+        out = self.root / "detector.npz"
+        np.savez(
+            out,
+            version=detector.VERSION,
+            holdout=detector.Holdout().version,
+            assignments=json.dumps({}),
+            model_5="stub",
+        )
+        # Scores above 10 would have collapsed to identical exp(10) previously.
+        raw_logits = np.array([12.0, 25.0, 18.0, -20.0, 14.0], dtype=np.float64)
+        with patch.object(detector.lgb, "Booster") as booster:
+            booster.return_value.predict.return_value = raw_logits
+            ranking = detector.rank(self.src, self.art, self.mask, target=out, index=self.index)
+        self.assertEqual([r["score"] for r in ranking], [25.0, 18.0, 14.0, 12.0, -20.0])

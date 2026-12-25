@@ -15,8 +15,9 @@ from model import SHEETS, THREADS, WORK, discover, fingerprint, mask_path, read_
 from PIL import Image
 
 MODEL = WORK / "detector.npz"
-VERSION = 2
+VERSION = 3
 SIDE = 32
+HALO = 4
 FOLDS = 5
 # Signals summarized with visible-pixel densities and 3x3 neighbor context.
 CONTEXT_IDX = (0, 2, 4, 5, 6, 7, 8, 14, 35, 37, 38, 39, 41, 44)
@@ -56,7 +57,7 @@ def temporal(source, rgba, mask, index=INDEX, sheets=SHEETS):
     return peaks
 
 
-def features(art, mask):
+def features(art, mask, *, roi=None):
     """Each row describes one candidate region, never its target or coordinates."""
     r, g, b, a = cv2.split(art.astype(np.float32))
     visible = a > 0
@@ -139,7 +140,9 @@ def features(art, mask):
         m * (overlay > 100) * (red < 25),
         (1 - m) * near_cloak * alpha * np.maximum(red, 0) * (1.0 / 255.0),
     ]
-    return np.column_stack([grid(field) for field in signals])
+    return np.column_stack(
+        [grid(field[roi] if roi is not None else field) for field in signals]
+    )
 
 
 def cost(art, mask, reference):
@@ -164,34 +167,40 @@ def regions(source, rgba, mask, reference=None, *, index=INDEX, sheets=SHEETS):
     loss_grid = np.zeros((ny, nx), dtype=np.float32) if reference is not None else None
 
     for top in range(0, h, 512):
-        roi = np.s_[top : top + 512]
-        if not rgba[roi, :, 3].any():
+        bottom = min(h, top + 512)
+        if not rgba[top:bottom, :, 3].any():
             continue
         ty0 = top // SIDE
         for left in range(0, w, 512):
-            block = np.s_[roi, left : left + 512]
-            art = rgba[block]
+            right = min(w, left + 512)
+            art = rgba[top:bottom, left:right]
             if not art[:, :, 3].any():
                 continue
             tx0 = left // SIDE
             bh, bw = art.shape[:2]
             bny = (bh + SIDE - 1) // SIDE
             bnx = (bw + SIDE - 1) // SIDE
-            feat = features(art, mask[block]).reshape(bny, bnx, n_base)
+            # Include a spatial halo so 3x3 rim/blur and 7x7 dilate stay seamless across 512px boundaries.
+            y0, y1 = max(0, top - HALO), min(h, bottom + HALO)
+            x0, x1 = max(0, left - HALO), min(w, right + HALO)
+            inner = np.s_[top - y0 : bottom - y0, left - x0 : right - x0]
+            feat = features(
+                rgba[y0:y1, x0:x1], mask[y0:y1, x0:x1], roi=inner
+            ).reshape(bny, bnx, n_base)
             full[ty0 : ty0 + bny, tx0 : tx0 + bnx] = feat
             if reference is not None:
                 loss_grid[ty0 : ty0 + bny, tx0 : tx0 + bnx] = cost(
-                    art, mask[block], reference[block]
+                    art, mask[top:bottom, left:right], reference[top:bottom, left:right]
                 ).reshape(bny, bnx)
 
     vis_y, vis_x = np.nonzero(full[:, :, 0] > 0)
     if not len(vis_y):
         return [], None, None, peaks
 
-    # Build normalized visible densities and 3x3 tile neighborhood context (mean & max).
+    # Build normalized visible densities (excluding index 0, which is identically 1.0) and 3x3 neighbor context.
     ctx = full[:, :, CONTEXT_IDX]
     vis_denom = np.maximum(full[:, :, 0:1], 1.0)
-    dens = ctx / vis_denom
+    dens = ctx[:, :, 1:] / vis_denom
     nbr_mean = cv2.boxFilter(ctx, -1, (3, 3), normalize=True, borderType=cv2.BORDER_CONSTANT)
     nbr_max = cv2.dilate(ctx, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_CONSTANT)
 
@@ -366,8 +375,12 @@ def rank(source, rgba, mask, *, target=MODEL, index=INDEX, sheets=SHEETS):
     if x is None:
         return []
     scores = booster.predict(x, num_threads=THREADS)
+    order = np.argsort(-scores, kind="stable")
     rows = []
-    for xy, features_, score in zip(coords, x, scores):
+    for idx in order:
+        xy = coords[idx]
+        features_ = x[idx]
+        score = scores[idx]
         i, j = xy
         left, top = i * SIDE, j * SIDE
         cues = {
@@ -387,12 +400,12 @@ def rank(source, rgba, mask, *, target=MODEL, index=INDEX, sheets=SHEETS):
         rows.append(
             {
                 "box": [left, top, min(left + SIDE, mask.shape[1]), min(top + SIDE, mask.shape[0])],
-                "score": round(float(np.exp(np.clip(score, -15, 10))), 4),
+                "score": round(float(score), 4),
                 "cue": cue,
                 "transition": peaks.get(xy),
             }
         )
-    return sorted(rows, key=lambda r: -r["score"])
+    return rows
 
 
 def inspect(result, progress=print):

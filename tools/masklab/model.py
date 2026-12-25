@@ -435,13 +435,14 @@ class Review:
 
 
 def _propose(profile, rgba, model, expert, specialist, known, progress, ink_targets=None):
+    profile_name = profile.stem if isinstance(profile, Path) else str(profile)
     points = []
     proposal = predict(model, rgba, progress)
     coarse = None
     motion_count = 0
     matches = 0
     if expert is not None:
-        styles = ink_decisions(known, profile.stem)
+        styles = ink_decisions(known, profile_name)
         progress("Refining edges, flashes and swirls…")
         coarse = proposal
         proposal = edges.refine(expert, rgba, coarse, THREADS)
@@ -503,15 +504,40 @@ def review(
     refine_motion=True,
     use_decisions=True,
 ):
+    return _review_core(
+        profile,
+        source,
+        progress,
+        filter_regions=filter_regions,
+        refine_edges=refine_edges,
+        refine_motion=refine_motion,
+        use_decisions=use_decisions,
+    )[0]
+
+
+def _review_core(
+    profile,
+    source,
+    progress=print,
+    *,
+    filter_regions=True,
+    refine_edges=True,
+    refine_motion=True,
+    use_decisions=True,
+    profile_name=None,
+):
+    name = profile_name or Path(profile).stem
     rgba, old = read_pair(source)
     visible = rgba[:, :, 3] > 0
     if profile_version(profile) == 8:
         import neural
 
         prior = None
+        base_res = None
+        rejected = None
         base_path = _residual_base_path(profile)
         if base_path is not None:
-            base_res = review(
+            base_res, rejected = _review_core(
                 base_path,
                 source,
                 progress,
@@ -519,101 +545,87 @@ def review(
                 refine_edges=refine_edges,
                 refine_motion=refine_motion,
                 use_decisions=use_decisions,
+                profile_name=name,
             )
             prior = base_res.proposal
         proposal, held_out = neural.predict_profile(profile, rgba, progress, prior=prior)
-        known = decisions() if filter_regions and use_decisions else {}
-        rejected = None
-        matches = 0
-        if known:
-            rejected, matches = apply_feedback(
-                rgba, proposal, rejected, refine_edges=False, known=known
-            )
-        if old is not None:
-            proposal[~visible] = old[~visible]
-        unfiltered = baseline = None
-        if rejected is not None:
-            unfiltered = proposal.copy()
-            baseline = compare(old, unfiltered, visible)
-            proposal[rejected] = 0
-        return Review(
-            source,
-            profile.stem,
-            rgba,
-            old,
-            proposal,
-            held_out,
-            compare(old, proposal, visible),
-            review_tiles(old, proposal, visible),
-            unfiltered,
-            baseline,
-            review_tiles(unfiltered, proposal, visible) if unfiltered is not None else None,
-            prior,
-            0,
-            review_tiles(prior, proposal, visible) if prior is not None else None,
-            edge_errors(old, proposal, rgba[:, :, 3]),
-            matches,
-            0,
-            tint_tiles(rgba, old, proposal),
-            0,
-            True,
-            colors.rank(rgba, old, proposal),
-        )
-    ink_targets = {}
-    spill_samples = []
-    coverage_samples = []
-    trail_models = []
-    model, held_out, samples, expert, specialist = load_model(
-        profile,
-        rgba,
-        progress,
-        filter_regions,
-        refine_edges=refine_edges,
-        refine_motion=refine_motion,
-        ink_targets=ink_targets,
-        spill_samples=spill_samples,
-        coverage_samples=coverage_samples,
-        trail_models=trail_models,
-    )
-    progress("Checking separate sprites for cloaks…")
-    rejected = detect(samples, rgba)
-    # Also predict rejected pixels so a reviewer can inspect and restore them.
-    known = decisions() if filter_regions and use_decisions else {}
-    proposal, coarse, motion_count, matches, points = _propose(
-        profile, rgba, model, expert, specialist, known, progress, ink_targets
-    )
-    if points:
-        progress("Checking retrained ink edges…")
-        refit, _, _, edge, blur = load_model(
+        if base_res is not None:
+            if rejected is not None and base_res.unfiltered is not None:
+                proposal[rejected] = base_res.unfiltered[rejected]
+            coarse = base_res.unfiltered if base_res.unfiltered is not None else prior
+            swirl_count = base_res.swirl_count
+            flash_count = base_res.flash_count
+            motion_count = base_res.motion_count
+            motion_active = base_res.motion_active
+            matches = base_res.reviewed_matches
+        else:
+            known = decisions() if filter_regions and use_decisions else {}
+            matches = 0
+            if known:
+                rejected, matches = apply_feedback(
+                    rgba, proposal, rejected, refine_edges=False, known=known
+                )
+            coarse = None
+            swirl_count = flash_count = motion_count = 0
+            motion_active = False
+    else:
+        ink_targets = {}
+        spill_samples = []
+        coverage_samples = []
+        trail_models = []
+        model, held_out, samples, expert, specialist = load_model(
             profile,
             rgba,
             progress,
-            False,
+            filter_regions,
             refine_edges=refine_edges,
             refine_motion=refine_motion,
-            ink_refit=True,
+            ink_targets=ink_targets,
+            spill_samples=spill_samples,
+            coverage_samples=coverage_samples,
+            trail_models=trail_models,
         )
-        revised, *_ = _propose(profile, rgba, refit, edge, blur, known, progress)
-        ink_update.combine(proposal, revised, points)
-    swirl_count = flash_count = 0
-    if expert is not None:
-        swirl_count, flash_count = edges.route_effects(rgba, proposal, rejected)
-    if known:
-        rejected, hits = apply_feedback(
-            rgba, proposal, rejected, refine_edges=expert is not None, known=known
+        progress("Checking separate sprites for cloaks…")
+        rejected = detect(samples, rgba)
+        # Also predict rejected pixels so a reviewer can inspect and restore them.
+        known = decisions() if filter_regions and use_decisions else {}
+        proposal, coarse, motion_count, matches, points = _propose(
+            name, rgba, model, expert, specialist, known, progress, ink_targets
         )
-        matches += hits
-    specks = spill_update.candidates(rgba, proposal, rejected, spill_samples)
-    trail_points = coverage_update.apply(rgba, proposal, coverage_samples, refine_motion)
-    if specks or trail_points:
-        progress("Checking tint against the retrained models…")
-        refit, _, _, edge, blur = load_model(
-            profile, rgba, progress, False, refine_motion=refine_motion
-        )
-        revised, *_ = _propose(profile, rgba, refit, edge, blur, known, progress)
-        spill_update.combine(proposal, revised, specks)
-        coverage_update.combine(proposal, revised, trail_points)
-    trails.refine(rgba, proposal, trail_models, THREADS)
+        if points:
+            progress("Checking retrained ink edges…")
+            refit, _, _, edge, blur = load_model(
+                profile,
+                rgba,
+                progress,
+                False,
+                refine_edges=refine_edges,
+                refine_motion=refine_motion,
+                ink_refit=True,
+            )
+            revised, *_ = _propose(name, rgba, refit, edge, blur, known, progress)
+            ink_update.combine(proposal, revised, points)
+        swirl_count = flash_count = 0
+        if expert is not None:
+            swirl_count, flash_count = edges.route_effects(rgba, proposal, rejected)
+        if known:
+            rejected, hits = apply_feedback(
+                rgba, proposal, rejected, refine_edges=expert is not None, known=known
+            )
+            matches += hits
+        specks = spill_update.candidates(rgba, proposal, rejected, spill_samples)
+        trail_points = coverage_update.apply(rgba, proposal, coverage_samples, refine_motion)
+        if specks or trail_points:
+            progress("Checking tint against the retrained models…")
+            refit, _, _, edge, blur = load_model(
+                profile, rgba, progress, False, refine_motion=refine_motion
+            )
+            revised, *_ = _propose(name, rgba, refit, edge, blur, known, progress)
+            spill_update.combine(proposal, revised, specks)
+            coverage_update.combine(proposal, revised, trail_points)
+        trails.refine(rgba, proposal, trail_models, THREADS)
+        motion_active = expert is not None and specialist is not None
+
     if old is not None:
         # Restore padding only after inference. Labels must never seed predictions.
         proposal[~visible] = old[~visible]
@@ -628,26 +640,29 @@ def review(
     if coarse is not None:
         refined = unfiltered if unfiltered is not None else proposal
         edge_tiles = review_tiles(coarse, refined, visible)
-    return Review(
-        source,
-        profile.stem,
-        rgba,
-        old,
-        proposal,
-        held_out,
-        compare(old, proposal, visible),
-        review_tiles(old, proposal, visible),
-        unfiltered,
-        baseline,
-        review_tiles(unfiltered, proposal, visible) if unfiltered is not None else None,
-        coarse,
-        swirl_count,
-        edge_tiles,
-        edge_errors(old, proposal, rgba[:, :, 3]),
-        matches,
-        flash_count,
-        tint_tiles(rgba, old, proposal),
-        motion_count,
-        expert is not None and specialist is not None,
-        colors.rank(rgba, old, proposal),
+    result = Review(
+        source=source,
+        profile=name,
+        rgba=rgba,
+        old=old,
+        proposal=proposal,
+        held_out=held_out,
+        metrics=compare(old, proposal, visible),
+        tiles=review_tiles(old, proposal, visible),
+        unfiltered=unfiltered,
+        baseline=baseline,
+        filtered_tiles=review_tiles(unfiltered, proposal, visible)
+        if unfiltered is not None
+        else None,
+        coarse=coarse,
+        swirl_count=swirl_count,
+        edge_tiles=edge_tiles,
+        errors=edge_errors(old, proposal, rgba[:, :, 3]),
+        reviewed_matches=matches,
+        flash_count=flash_count,
+        tint_tiles=tint_tiles(rgba, old, proposal),
+        motion_count=motion_count,
+        motion_active=motion_active,
+        color_checks=colors.rank(rgba, old, proposal),
     )
+    return result, rejected

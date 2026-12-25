@@ -36,7 +36,7 @@ def tint_delta(rgba, color="Cyan"):
             low *= peak / np.maximum(cloak_v, 1e-6)
         shifted = np.repeat(low[:, :, None], 3, axis=2)
         if isinstance(high, tuple):
-            shifted[:, :, 1:] = peak[:, :, None]
+            shifted[:, :, high] = peak[:, :, None]
         else:
             shifted[:, :, high] = peak
     else:

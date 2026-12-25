@@ -166,13 +166,20 @@ def run(profile, *, against=None, work=WORK, sheets=SHEETS, progress=print, refi
         if cases.keys() != previous["cases"].keys():
             raise ValueError("Comparison is missing benchmark cases.")
         changes = {}
+        missing_worst_color = False
         for name, current in cases.items():
             old = previous["cases"][name]
+            if current.get("worst_color_mae") is not None and old.get("worst_color_mae") is None:
+                missing_worst_color = True
             changes[name] = {
                 k: v - old[k]
                 for k, v in current.items()
                 if v is not None and old.get(k) is not None
             }
+        if missing_worst_color:
+            progress(
+                "Warning: baseline predates per-color MAE fields; worst_color_mae regression check skipped."
+            )
         report["change_from"] = previous["profile"]
         report["changes"] = changes
         for name in regressions(changes):

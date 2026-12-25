@@ -218,3 +218,62 @@ class TriageTests(unittest.TestCase):
             self.assertEqual(z[50, 90], 0)
         rgba[44:56, 81:93] = [45, 20, 30, 255]
         self.assertEqual(edges.route_effects(rgba, z, None), (0, 0))
+
+    def test_cross_session_exclude_and_retain_cannot_overwrite_conflicting_decisions(self):
+        # 1. Existing retain cannot be overwritten by exclude.
+        raw = self.result.proposal.copy()
+        self.result.unfiltered = raw
+        self.result.proposal[12:18, 12:18] = 0
+        (item,) = self.queue("translucent")
+        item.update(decision="retain", note="Saved cloth")
+        self.apply()
+
+        # Simulate a second session where an empty sprite with the same identity is excluded
+        # (keep non-zero padding pixel [0, 0] so read_pair treats the mask file as reviewed).
+        self.result.proposal = raw.copy()
+        empty_inside = np.zeros_like(self.result.old)
+        empty_inside[0, 0] = 151
+        self.result.old = empty_inside
+        Image.fromarray(empty_inside).save(mask_path(self.source))
+        _, inside = self.queue()
+        inside.update(decision="exclude", note="Try overwrite retain")
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            self.apply()
+
+        # 2. Existing exclude cannot be overwritten by retain.
+        self.registry.unlink()
+        outside, _ = self.queue()
+        outside.update(decision="exclude", note="Gear")
+        self.apply()
+
+        # Simulate a later session trying to retain the excluded sprite.
+        mask = np.zeros_like(self.result.old)
+        mask[1, 1] = 200
+        self.result.old = mask
+        Image.fromarray(mask).save(mask_path(self.source))
+        self.result.unfiltered = raw.copy()
+        self.result.proposal = raw.copy()
+        self.result.proposal[1:31, 1:31] = 0
+        (outside2,) = self.queue()
+        outside2.update(decision="retain", note="Try overwrite exclude")
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            self.apply()
+
+    def test_colors_tint_delta_honors_arbitrary_tuple_channels_and_platform_addressables(self):
+        from unittest.mock import patch
+        import animation_index
+        import colors
+
+        rgba = np.array([[[200, 50, 50, 255]]], dtype=np.uint8)
+        with patch.dict(colors.PRESETS, {"Magenta": (1.5, 1, (0, 2))}):
+            delta = colors.tint_delta(rgba, "Magenta")[0, 0]
+        # Channels 0 and 2 should be peak (200), channel 1 should be lowered -> delta[2] > 0, delta[1] <= 0.
+        self.assertGreater(float(delta[2]), 50.0)
+        self.assertLessEqual(float(delta[1]), 0.0)
+
+        for plat in ("StandaloneLinux64", "StandaloneOSX"):
+            data = self.root / plat
+            bundle = data / "StreamingAssets" / "aa" / plat / "herodynamic_assets_all.bundle"
+            bundle.parent.mkdir(parents=True)
+            bundle.write_bytes(b"")
+            self.assertEqual(animation_index._addressables_root(data), bundle.parent)

@@ -82,6 +82,7 @@ def audit(previous, candidate, paths, sheets, index, progress):
             if not path.is_relative_to(sheets.resolve()):
                 raise ValueError("Clip outside the sheet folder.")
             frames.setdefault(path, {})[animation.key(f)] = f
+    paths = [Path(p).resolve() for p in paths]
     images, rows, seen = {}, [], set()
     with ThreadPoolExecutor(max_workers=2) as pool:
         for i, path in enumerate(paths, 1):
@@ -199,23 +200,24 @@ def train(
         else:
             records = build(candidate, sources, progress)
         state["candidate"] = digest(candidate)
+        has_stock_sheets = all((sheets / name).is_file() for name in bench.Holdout().paths)
         baseline = None
-        if live:
+        if live and has_stock_sheets:
             baseline = bench.run(
                 previous, work=folder / "previous", sheets=sheets, progress=progress
             )
         checks = []
-        if live or against or all((sheets / name).is_file() for name in bench.Holdout().paths):
+        if against or has_stock_sheets:
             checks.append(
                 check_benchmark(
                     candidate, baseline or against, folder / "candidate", sheets, progress
                 )
             )
         else:
-            # A fresh install can have only a custom skin and no stock originals.
-            state["benchmark_skipped"] = "New profile without the four benchmark source sheets."
+            # A fresh install or custom-skin profile can train without the four stock originals.
+            state["benchmark_skipped"] = "Profile trained without the four benchmark source sheets."
             progress(state["benchmark_skipped"])
-        if live and against:
+        if live and against and has_stock_sheets:
             checks.append(
                 check_benchmark(candidate, against, folder / "requested", sheets, progress)
             )

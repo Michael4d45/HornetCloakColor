@@ -79,6 +79,19 @@ def numbered(folder, sheets):
         }
 
 
+def _addressables_root(data):
+    aa = data / "StreamingAssets" / "aa"
+    for name in ("StandaloneWindows64", "StandaloneLinux64", "StandaloneOSX"):
+        candidate = aa / name
+        if (candidate / "herodynamic_assets_all.bundle").is_file():
+            return candidate
+    if aa.is_dir():
+        for candidate in sorted(aa.iterdir()):
+            if candidate.is_dir() and (candidate / "herodynamic_assets_all.bundle").is_file():
+                return candidate
+    return aa / "StandaloneWindows64"
+
+
 def library(data):
     """Resolve collection references by serialized file and object ID together."""
     try:
@@ -88,7 +101,7 @@ def library(data):
             "The animation importer needs UnityPy. Run uv pip install UnityPy==1.25.4."
         ) from exc
 
-    root = data / "StreamingAssets" / "aa" / "StandaloneWindows64"
+    root = _addressables_root(data)
     with (data / "globalgamemanagers").open("rb") as stream:
         version = re.search(rb"\d+\.\d+\.\d+[a-z]\d+", stream.read(128))
     if version:

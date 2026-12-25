@@ -110,3 +110,124 @@ class NeuralTests(unittest.TestCase):
         self.assertEqual(len(records), 2)
         self.assertTrue(target.is_file())
         self.assertEqual(model.profile_version(target), neural.VERSION)
+
+    def test_v8_residual_review_preserves_profile_stem_filter_state_and_motion_flag(self):
+        import json
+        from unittest.mock import patch
+        import ui
+
+        s1, rgba1, _ = self._make_sheet("r1", 0)
+        s2, rgba2, _ = self._make_sheet("r2", 4)
+        # Include >=64 soft edge pixels and adjacent visible 0-mask rim pixels per sheet
+        # so edges.fit produces an edge expert and exercises ink_decisions.
+        for src, shift in ((s1, 0), (s2, 4)):
+            mp = model.mask_path(src)
+            m = np.asarray(Image.open(mp).convert("L")).copy()
+            m[16:18, 16 + shift : 56 + shift] = 0
+            m[18:22, 16 + shift : 56 + shift] = 128
+            Image.fromarray(m).save(mp)
+        base_arc = self.root / "base.npz"
+        model.build(base_arc, [s1, s2], progress=lambda _: None)
+
+        # Build a residual v8 profile named "Gameplay.npz" embedding base_arc.
+        v8_res = self.root / "Gameplay.npz"
+        neural.build_residual(
+            v8_res, [s1, s2], base_arc, progress=lambda _: None, base=8, steps=2, batch_size=2, folds=2
+        )
+        self.assertEqual(ui.profile_train_options(v8_res), {"use_neural": True, "standalone": False})
+        self.assertEqual(ui.profile_train_options(base_arc), {"use_neural": False, "standalone": False})
+        self.assertEqual(
+            ui.profile_train_options(self.root / "missing.npz"),
+            {"use_neural": False, "standalone": False},
+        )
+
+        # Standalone v8 profile should report standalone=True and motion_active=False.
+        v8_solo = self.root / "Solo.npz"
+        neural.build(v8_solo, [s1, s2], progress=lambda _: None, base=8, steps=2, batch_size=2, folds=2)
+        self.assertEqual(ui.profile_train_options(v8_solo), {"use_neural": True, "standalone": True})
+        solo_res = model.review(v8_solo, s1, progress=lambda _: None, use_decisions=False)
+        self.assertFalse(solo_res.motion_active)
+
+        # Verify v8 residual passes the outer profile stem ("Gameplay") to ink_decisions,
+        # preserves rejected/unfiltered state from the base model, and respects refine_motion=False.
+        seen_profile_names = []
+        orig_ink_decisions = model.ink_decisions
+
+        def spy_ink(known, profile_name):
+            seen_profile_names.append(profile_name)
+            return orig_ink_decisions(known, profile_name)
+
+        fake_rejected = np.zeros((96, 96), dtype=bool)
+        fake_rejected[64:84, 60:84] = True
+
+        with (
+            patch.object(model, "ink_decisions", side_effect=spy_ink),
+            patch.object(model, "detect", return_value=fake_rejected),
+            patch.object(model, "decisions", return_value={}),
+        ):
+            res = model.review(v8_res, s1, progress=lambda _: None, refine_motion=False)
+        self.assertTrue(seen_profile_names)
+        self.assertTrue(all(name == "Gameplay" for name in seen_profile_names))
+        self.assertFalse(res.motion_active)
+        self.assertIsNotNone(res.unfiltered)
+        self.assertIsNotNone(res.baseline)
+        self.assertEqual(int(res.proposal[64:84, 60:84].sum()), 0)
+
+    def test_train_single_fold_enables_grad_scaler_on_fp16_cuda(self):
+        from unittest.mock import MagicMock, patch
+
+        s1, rgba1, mask1 = self._make_sheet("g1", 0)
+        crops = neural.extract_sheet_windows(rgba1, mask1, np.random.default_rng(1))
+        fake_scaler = MagicMock()
+        fake_scaler.is_enabled.return_value = True
+        fake_scaler.get_scale.return_value = 65536.0
+        fake_scaler.scale.side_effect = lambda loss: loss
+
+        fake_dev = MagicMock()
+        fake_dev.type = "cuda"
+
+        # Patch .to(dev) to stay on CPU while simulating a non-bf16 CUDA device.
+        orig_to = neural.torch.Tensor.to
+        orig_mod_to = neural.nn.Module.to
+
+        def cpu_tensor_to(tensor, *args, **kwargs):
+            if args and args[0] is fake_dev:
+                return tensor
+            return orig_to(tensor, *args, **kwargs)
+
+        def cpu_mod_to(mod, *args, **kwargs):
+            if args and args[0] is fake_dev:
+                return mod
+            return orig_mod_to(mod, *args, **kwargs)
+
+        class _NoopCtx:
+            def __enter__(self):
+                return None
+
+            def __exit__(self, *args):
+                return False
+
+        with (
+            patch.object(neural.torch.cuda, "is_bf16_supported", return_value=False),
+            patch.object(neural.torch.cuda, "empty_cache"),
+            patch.object(neural.torch.amp, "GradScaler", return_value=fake_scaler) as gs_cls,
+            patch.object(neural.torch.amp, "autocast", return_value=_NoopCtx()),
+            patch.object(neural.torch.Tensor, "to", cpu_tensor_to),
+            patch.object(neural.nn.Module, "to", cpu_mod_to),
+        ):
+            neural._train_single_fold(
+                crops,
+                base=8,
+                residual=False,
+                steps=2,
+                batch_size=2,
+                lr=1e-3,
+                seed=7,
+                dev=fake_dev,
+            )
+
+        gs_cls.assert_called_once_with("cuda", enabled=True)
+        self.assertEqual(fake_scaler.scale.call_count, 2)
+        self.assertEqual(fake_scaler.unscale_.call_count, 2)
+        self.assertEqual(fake_scaler.step.call_count, 2)
+        self.assertEqual(fake_scaler.update.call_count, 2)

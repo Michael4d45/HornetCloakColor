@@ -49,8 +49,16 @@ def pack(prior, refit, target, samples, *, coverage=False):
         data["version"] = 7 if coverage else 6
     target.parent.mkdir(exist_ok=True, parents=True)
     with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        np.savez_compressed(tmp, **data)
-    Path(tmp.name).replace(target)
+        tmp_path = Path(tmp.name)
+        try:
+            np.savez_compressed(tmp, **data)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+    try:
+        tmp_path.replace(target)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def candidates(rgba, proposal, rejected, examples):

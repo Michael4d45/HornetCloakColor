@@ -412,6 +412,7 @@ def _train_single_fold(
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps, eta_min=lr * 0.02)
     use_amp = dev.type == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp and amp_dtype == torch.float16)
 
     probs = np.array([r for _, r in train_crops], dtype=np.float64)
     probs /= probs.sum()
@@ -458,20 +459,24 @@ def _train_single_fold(
         opt.zero_grad(set_to_none=True)
         if use_amp:
             with torch.amp.autocast("cuda", dtype=amp_dtype):
-                logits = model(x)
-                loss = _loss_fn(logits, tgt, vis, w, prior=prior_f)
+                pred = model(x)
+                loss = _loss_fn(pred, tgt, vis, w, prior=prior_f)
         else:
-            logits = model(x)
-            loss = _loss_fn(logits, tgt, vis, w, prior=prior_f)
-        loss.backward()
+            pred = model(x)
+            loss = _loss_fn(pred, tgt, vis, w, prior=prior_f)
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0)
-        opt.step()
-        sched.step()
-
-        d = min(ema_decay, (1.0 + step) / (10.0 + step))
-        with torch.no_grad():
-            for ep, p in zip(ema.parameters(), model.parameters()):
-                ep.mul_(d).add_(p, alpha=1.0 - d)
+        prev_scale = scaler.get_scale()
+        scaler.step(opt)
+        scaler.update()
+        step_ran = not scaler.is_enabled() or scaler.get_scale() >= prev_scale
+        if step_ran:
+            sched.step()
+            d = min(ema_decay, (1.0 + step) / (10.0 + step))
+            with torch.no_grad():
+                for ep, p in zip(ema.parameters(), model.parameters()):
+                    ep.mul_(d).add_(p, alpha=1.0 - d)
 
         if progress and (step % max(1, steps // 4) == 0 or step == steps):
             progress(f"{label} step {step}/{steps}  loss={loss.item():.4f}")
@@ -533,6 +538,7 @@ def predict_models(
     win = _hann_window(TILE_SIZE)
     use_amp = dev.type == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp and amp_dtype == torch.float16)
 
     ys = list(range(0, max(1, h - TILE_SIZE + 1), TILE_STRIDE))
     if not ys or ys[-1] + TILE_SIZE < h:

@@ -1,5 +1,6 @@
 """Local Tk review desk. All model work runs outside the UI thread."""
 
+import json
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -30,6 +31,18 @@ from review import approve
 
 def display_path(path):
     return str(path.relative_to(SHEETS) if path.is_relative_to(SHEETS) else path)
+
+
+def profile_train_options(target):
+    """Preserve neural v8 (residual vs standalone) mode when retraining an existing profile."""
+    path = Path(target)
+    if not path.is_file():
+        return {"use_neural": False, "standalone": False}
+    with np.load(path, allow_pickle=False) as saved:
+        if int(saved["version"]) != 8:
+            return {"use_neural": False, "standalone": False}
+        arch = json.loads(str(saved["arch"]))
+        return {"use_neural": True, "standalone": not arch.get("residual", False)}
 
 
 def render(rgba, old, proposal, draft, mode, *, tint=False):
@@ -197,7 +210,7 @@ class Desk:
         self.canvas.bind("<Configure>", lambda e: self.draw())
         for event in ("<Button-4>", "<Button-5>", "<MouseWheel>"):
             self.canvas.bind(event, self.zoom)
-        for n in [1, 3]:
+        for n in (1, 2, 3):
             self.canvas.bind(f"<ButtonPress-{n}>", self.press)
             self.canvas.bind(f"<B{n}-Motion>", self.drag)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -361,7 +374,8 @@ class Desk:
                 self.profiles(name)
                 self.status.set(f"Saved {name}   ·   {len(records)} distinct training sheets")
 
-            self.run(lambda progress: safety.train(target, sources, progress), done)
+            train_opts = profile_train_options(target)
+            self.run(lambda progress: safety.train(target, sources, progress, **train_opts), done)
 
         ttk.Button(window, text="All", command=lambda: box.select_set(0, "end")).pack(side="left")
         ttk.Button(window, text="None", command=lambda: box.select_clear(0, "end")).pack(
@@ -652,7 +666,7 @@ class Desk:
         if self.result is None:
             return
         self.last = (e.x, e.y)
-        self.panning = self.tool.get() == "Pan" or e.num == 3
+        self.panning = self.tool.get() == "Pan" or e.num in (2, 3)
         if not self.panning and not self.busy:
             if self.tool.get() in ("Clear sprite", "Recover sprite"):
                 selected = sprite_at(self.result.rgba, *self.point(e.x, e.y))

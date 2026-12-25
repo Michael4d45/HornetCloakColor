@@ -155,3 +155,50 @@ class SafetyTests(unittest.TestCase):
 
             self.assertTrue(audit()["new_flags"])
             self.assertFalse(audit()["new_flags"])
+
+    def test_retrain_custom_profile_without_stock_artwork_skips_benchmark_and_audits(self):
+        def build(path, *_):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"retrained")
+            return {"key": True}
+
+        with (
+            patch.object(safety, "build", side_effect=build),
+            patch.object(safety, "training_paths", return_value=[self.source]),
+            patch.object(safety.bench, "run") as bench_run,
+            patch.object(safety, "audit", return_value={"worse_sprites": 0, "new_flags": []}) as audit,
+        ):
+            safety.train(
+                self.profile,
+                [self.source],
+                lambda _: None,
+                work=self.root,
+                sheets=self.root,
+                index=self.index,
+            )
+            bench_run.assert_not_called()
+            audit.assert_called_once()
+        report = next(self.root.rglob("checks.json"))
+        self.assertIn("benchmark_skipped", json.loads(report.read_text()))
+        self.assertEqual(self.profile.read_bytes(), b"retrained")
+
+    def test_audit_resolves_symlinked_and_relative_paths(self):
+        link = self.root / "alias_dir"
+        link.symlink_to(self.root, target_is_directory=True)
+        aliased_source = link / self.source.name
+        frames = [
+            {"sheet": self.source.name, "box": [i, 0, i + 3, 4], "origin": [0, 0]} for i in (0, 4)
+        ]
+        self.index.write_text(json.dumps({"clips": [{"name": "pose", "frames": frames, "fps": 24}]}))
+        with (
+            patch.object(safety, "training_paths", return_value=[self.source]),
+            patch.object(safety, "read_pair", return_value=(self.art, self.label)),
+            patch.object(
+                safety,
+                "review",
+                side_effect=[SimpleNamespace(proposal=self.label), SimpleNamespace(proposal=self.label)],
+            ),
+        ):
+            res = safety.audit("old", "new", [aliased_source], self.root, self.index, lambda _: None)
+        self.assertEqual(res["worse_sprites"], 0)
+        self.assertEqual(res["new_flags"], [])

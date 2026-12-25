@@ -185,15 +185,19 @@ def resolve(path, *, write=False, work=WORK, registry=DECISIONS):
                 "ink": ink,
             }
         elif choice == "exclude":
-            if "ink" in updated.get(key, {}):
-                raise ValueError("Exclusion conflicts with a reviewed ink style.")
+            existing = updated.get(key)
+            if existing is not None:
+                if "ink" in existing:
+                    raise ValueError("Exclusion conflicts with a reviewed ink style.")
+                if existing.get("retain") or existing.get("stroke"):
+                    raise ValueError("Exclusion conflicts with another reviewed decision.")
             rect = action.get("rect")
             region = selection(island, rect)
             if old is not None and old[roi][region].any():
                 raise ValueError("Exclusion would cover a saved mask pixel.")
             if not proposal[roi][region].any():
                 raise ValueError("Exclusion has no predicted pixels.")
-            if key in updated and updated[key].get("rect") != rect:
+            if existing is not None and existing.get("rect") != rect:
                 raise ValueError("Conflicting exclusions for the same sprite.")
             rejected.add(key)
             updated[key] = {
@@ -205,8 +209,12 @@ def resolve(path, *, write=False, work=WORK, registry=DECISIONS):
             if rect is not None:
                 updated[key]["rect"] = rect
         elif choice == "retain" and old is not None and manifest.get("unfiltered"):
-            if "ink" in updated.get(key, {}):
-                raise ValueError("Retention conflicts with a reviewed ink style.")
+            existing = updated.get(key)
+            if existing is not None:
+                if "ink" in existing:
+                    raise ValueError("Retention conflicts with a reviewed ink style.")
+                if not existing.get("retain"):
+                    raise ValueError("Retention conflicts with another reviewed decision.")
             if unfiltered is None:
                 with Image.open(path.parent / "unfiltered.png") as image:
                     unfiltered = np.asarray(image.convert("L"))
