@@ -89,4 +89,4 @@ Use a separate Unity project with the same two source files under `Assets/Shader
 The mod loads mask PNGs from `CloakMasks/<tk2d collection>/<atlas>.png` next to the DLL
 (then a compatibility alias folder, e.g. `Knight` for `Player Prefab`). The R channel is the recolor weight.
 
-**CloakHueShift** fragment: mask R × `_Strength` → HSV recolor → tint → scene lighting and desaturation → hit flash → premultiplied output. See the [lighting reconstruction and in-game check](ColorFlashFlashMath.reconstructed.md#hero-lighting-in-silksong-build-33404).
+**CloakHueShift** fragment: mask R × `_Strength` → white-overlay unmixing (`s_ref = 0.44`, separating excess achromatic overlay brightness so overlapping white slashes, silk, flashes, and mist stay bright without pink bleed-through) → HSV recolor on the cloak component + overlay add-back → tint → scene lighting and desaturation → hit flash → premultiplied output. See the [lighting reconstruction and in-game check](ColorFlashFlashMath.reconstructed.md#hero-lighting-in-silksong-build-33404).

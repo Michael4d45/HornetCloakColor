@@ -127,13 +127,22 @@ Shader "HornetCloakColor/CloakHueShift"
                 fixed4 tex = tex2D(_MainTex, IN.texcoord);
                 float3 t = tex.rgb;
 
-                // Cloak-only recolor (mask weight). Unmasked pixels stay original RGB.
+                // Cloak-only recolor (mask weight) with white-overlay unmixing.
+                // Vanilla Hornet cloak has HSV saturation ~0.47; excess achromatic
+                // brightness below 0.44 saturation comes from overlapping white slashes,
+                // flashes, or haze. Recolor only the cloak component and add back the
+                // overlay so dark cloaks preserve bright effects without pink bleed.
                 float mask = tex2D(_CloakMaskTex, IN.texcoord).r * _Strength;
-                float3 hsv = RGBtoHSV(t);
+                float vMax = max(t.r, max(t.g, t.b));
+                float vMin = min(t.r, min(t.g, t.b));
+                float overlay = max(0.0, vMax - (vMax - vMin) / 0.44);
+                float3 cloakRgb = max(0.0, t - overlay);
+
+                float3 hsv = RGBtoHSV(cloakRgb);
                 float3 hsvOut = float3(_TargetHue,
                                        saturate(hsv.y * _TargetSat),
                                        saturate(hsv.z * _TargetVal));
-                float3 recolored = HSVtoRGB(hsvOut);
+                float3 recolored = saturate(HSVtoRGB(hsvOut) + overlay);
                 float3 finalRgb = lerp(t, recolored, mask);
 
                 // Vertex / material tint (same stage as ColorFlash before flash).
