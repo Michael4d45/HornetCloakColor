@@ -45,9 +45,13 @@ def tint_delta(rgba, color="Cyan"):
     return (recolored - rgb) * (rgba[:, :, 3:4] / np.float32(255))
 
 
-def render(rgba, mask, color):
+def over_backdrop(rgba):
     alpha = rgba[:, :, 3:4] / np.float32(255)
-    rgb = rgba[:, :, :3] * alpha + 31 * (1 - alpha)
+    return rgba[:, :, :3] * alpha + 31 * (1 - alpha)
+
+
+def render(rgba, mask, color):
+    rgb = over_backdrop(rgba)
     if mask is not None:
         rgb += tint_delta(rgba, color) * (mask[:, :, None] / np.float32(255))
     return np.rint(np.clip(rgb, 0, 255)).astype(np.uint8)

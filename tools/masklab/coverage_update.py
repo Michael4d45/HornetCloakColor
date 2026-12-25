@@ -86,8 +86,10 @@ def apply(rgba, proposal, samples, refine_motion):
         return points
     limits, curve = fit(samples)
     motion = refine_motion and (curve < 255).any()
+    if not limits and not motion:
+        return points
     for roi, island, area in islands(rgba):
-        if area < 1000 or (not limits and not motion):
+        if area < 1000:
             continue
         art = rgba[roi]
         style = classify(art, island)

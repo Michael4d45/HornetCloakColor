@@ -45,24 +45,23 @@ def profile_train_options(target):
         return {"use_neural": True, "standalone": not arch.get("residual", False)}
 
 
-def render(rgba, old, proposal, draft, mode, *, tint=False):
+def render(rgba, old, proposal, draft, mode, *, tint="Overlay"):
     """Composite only the visible viewport."""
     if mode == "Draft mask":
         return draft
-    alpha = rgba[:, :, 3:4].astype(np.float32) / 255
-    rgb = rgba[:, :, :3] * alpha + 31 * (1 - alpha)
+    if mode not in ("Original", "Difference"):
+        layer = {"Existing": old, "Draft": draft}.get(mode, proposal)
+        if tint and tint != "Overlay" and layer is not None:
+            return colors.render(rgba, layer, tint)
+    rgb = colors.over_backdrop(rgba)
     if mode == "Difference" and old is not None:
         diff = (proposal.astype(np.float32) - old) / 255
         rgb *= 0.55
         rgb += np.maximum(diff, 0)[:, :, None] * [24, 215, 188]
         rgb += np.maximum(-diff, 0)[:, :, None] * [255, 107, 40]
-    elif mode != "Original":
-        layer = {"Existing": old, "Draft": draft}.get(mode, proposal)
-        if tint and tint != "Overlay" and layer is not None:
-            return colors.render(rgba, layer, "Cyan" if tint is True else tint)
-        if layer is not None:
-            weight = layer[:, :, None].astype(np.float32) / 255 * 0.76
-            rgb = rgb * (1 - weight) + [45, 222, 222] * weight
+    elif mode != "Original" and layer is not None:
+        weight = layer[:, :, None].astype(np.float32) / 255 * 0.76
+        rgb = rgb * (1 - weight) + [45, 222, 222] * weight
     return np.clip(rgb, 0, 255).astype(np.uint8)
 
 
@@ -543,15 +542,16 @@ class Desk:
                 interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_NEAREST,
             )
 
-        proposal = {"Before edges": r.coarse, "Before filter": r.unfiltered}.get(
-            self.mode.get(), r.proposal
+        mode = self.mode.get()
+        proposal_src = {"Before edges": r.coarse, "Before filter": r.unfiltered}.get(
+            mode, r.proposal
         )
         view = render(
-            crop(r.rgba),
-            crop(r.old),
-            crop(proposal),
-            crop(self.draft),
-            self.mode.get(),
+            None if mode == "Draft mask" else crop(r.rgba),
+            crop(r.old) if mode in ("Difference", "Existing") else None,
+            crop(proposal_src) if mode not in ("Original", "Existing", "Draft", "Draft mask") else None,
+            crop(self.draft) if mode in ("Draft", "Draft mask") else None,
+            mode,
             tint=self.tint.get(),
         )
         self.photo = ImageTk.PhotoImage(Image.fromarray(view))
@@ -579,25 +579,26 @@ class Desk:
         if self.result is None:
             return
         self.index = -1
-        color_tiles = [
-            (max(0, x - TILE // 2), max(0, y - TILE // 2))
-            for row in self.result.color_checks or []
-            for x, y in [row["center"]]
-        ]
-
-        def risk_tiles(name):
-            return [tuple(row["box"][:2]) for row in self.risks[name] or []]
-
-        self.tiles, mode = {
-            "Prediction risk": (risk_tiles("Prediction risk"), "Prediction"),
-            "Saved risk": (risk_tiles("Saved risk"), "Existing"),
-            "Four colors": (color_tiles, "Prediction"),
-            "Edge changes": (self.result.edge_tiles, "Before edges"),
-            "Tint changes": (self.result.tint_tiles, "Prediction"),
-            "Filter changes": (self.result.filtered_tiles, "Before filter"),
-            "All regions": (self.result.tiles, "Prediction"),
-        }[self.changes.get()]
-        if self.changes.get() == "Tint changes":
+        choice = self.changes.get()
+        if choice == "Four colors":
+            self.tiles = [
+                (max(0, x - TILE // 2), max(0, y - TILE // 2))
+                for row in self.result.color_checks or []
+                for x, y in [row["center"]]
+            ]
+            mode = "Prediction"
+        elif choice == "Prediction risk":
+            self.tiles, mode = self.risks["Prediction risk"] or [], "Prediction"
+        elif choice == "Saved risk":
+            self.tiles, mode = self.risks["Saved risk"] or [], "Existing"
+        else:
+            self.tiles, mode = {
+                "Edge changes": (self.result.edge_tiles, "Before edges"),
+                "Tint changes": (self.result.tint_tiles, "Prediction"),
+                "Filter changes": (self.result.filtered_tiles, "Before filter"),
+                "All regions": (self.result.tiles, "Prediction"),
+            }[choice]
+        if choice == "Tint changes":
             self.tint.set("Cyan")
         self.position.set(f"{len(self.tiles)} regions")
         self.mode.set(mode)
@@ -693,16 +694,26 @@ class Desk:
     def drag(self, e):
         if self.result is None:
             return
+        changed = False
         if self.panning:
             self.left += e.x - self.last[0]
             self.top += e.y - self.last[1]
+            changed = True
         elif not self.busy and self.tool.get() in ("Paint", "Erase", "Copy prediction"):
             start, end = self.point(*self.last), self.point(e.x, e.y)
-            width = self.radius.get() * 2 - 1
+            radius = self.radius.get()
+            width = radius * 2 - 1
             if self.tool.get() == "Copy prediction":
-                stroke = np.zeros_like(self.draft)
-                cv2.line(stroke, start, end, 255, width)
-                cv2.copyTo(self.result.proposal, stroke, self.draft)
+                h, w = self.draft.shape
+                pad = radius + 1
+                x0 = max(0, min(start[0], end[0]) - pad)
+                y0 = max(0, min(start[1], end[1]) - pad)
+                x1 = min(w, max(start[0], end[0]) + pad + 1)
+                y1 = min(h, max(start[1], end[1]) + pad + 1)
+                if x1 > x0 and y1 > y0:
+                    stroke = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+                    cv2.line(stroke, (start[0] - x0, start[1] - y0), (end[0] - x0, end[1] - y0), 255, width)
+                    cv2.copyTo(self.result.proposal[y0:y1, x0:x1], stroke, self.draft[y0:y1, x0:x1])
             else:
                 cv2.line(
                     self.draft,
@@ -711,8 +722,10 @@ class Desk:
                     255 if self.tool.get() == "Paint" else 0,
                     width,
                 )
+            changed = True
         self.last = (e.x, e.y)
-        self.draw()
+        if changed:
+            self.draw()
 
     def save(self):
         if self.busy or not self.result:

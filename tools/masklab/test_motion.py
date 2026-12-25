@@ -84,7 +84,7 @@ class MotionTests(unittest.TestCase):
             motion.features(self.a, island, y, x), motion.features(changed, island, y, x)
         )
 
-    def test_refit_excludes_alias_and_legacy_fallback(self):
+    def test_refit_excludes_alias_and_respects_refinement_flags(self):
         src = self.pair("blur", self.a)
         alias = self.pair("copy", self.a)
         crisp = self.a.copy()
@@ -98,7 +98,6 @@ class MotionTests(unittest.TestCase):
         with np.load(self.profile) as saved:
             self.assertEqual(int(saved["version"]), 4)
             self.assertTrue(str(saved["motion_model"]))
-            legacy = {k: saved[k] for k in saved.files if not k.startswith("motion_")}
         held = model.review(self.profile, alias, quiet)
         self.assertTrue(held.held_out)
         self.assertFalse(held.motion_active)
@@ -115,11 +114,6 @@ class MotionTests(unittest.TestCase):
         self.assertFalse(model.review(self.profile, new, quiet, refine_edges=False).motion_active)
         bypass = model.review(self.profile, new, quiet, refine_motion=False)
         self.assertFalse(bypass.motion_active)
-        legacy["version"] = 3
-        np.savez(self.profile, **legacy)
-        old = model.review(self.profile, new, quiet)
-        self.assertFalse(old.motion_active)
-        np.testing.assert_array_equal(old.proposal, bypass.proposal)
 
 
 class ColorTests(unittest.TestCase):

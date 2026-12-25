@@ -5,19 +5,18 @@ from __future__ import annotations
 import gc
 import json
 import math
-from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import colors
+import ink_update
 import numpy as np
 from feedback import islands
 from holdout import Holdout
 
 try:
     import torch
-    import torch.nn as nn
     import torch.nn.functional as F
+    from torch import nn
 
     AVAILABLE = True
 except ImportError:  # pragma: no cover - optional dependency on CPU-only installs
@@ -35,7 +34,6 @@ WINDOW_SIZE = 288
 TILE_SIZE = 512
 TILE_STRIDE = 384
 FOLDS = 5
-LOGIT_EPS = 1e-3
 
 
 def require_torch():
@@ -50,29 +48,11 @@ def device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def make_features(rgba: np.ndarray) -> np.ndarray:
-    """Convert HxWx4 uint8 RGBA into 8xHxW float32 shader-aware features."""
-    f = rgba.astype(np.float32) * (1.0 / 255.0)
-    a = f[:, :, 3]
-    vis = (a > 0.0).astype(np.float32)
-    r = f[:, :, 0] * vis
-    g = f[:, :, 1] * vis
-    b = f[:, :, 2] * vis
-    v = np.maximum(np.maximum(r, g), b)
-    mn = np.minimum(np.minimum(r, g), b)
-    chroma = v - mn
-    red_excess = np.maximum(0.0, r - np.maximum(g, b))
-    bg_diff = (b - g) * vis
-    sat = chroma / np.maximum(v, 1e-4) * vis
-    overlay = np.maximum(0.0, v - chroma / float(colors.UNMIX_SAT)) * vis
-    return np.stack([r, g, b, a, red_excess, bg_diff, sat, overlay], axis=0)
-
-
 if AVAILABLE:
 
     def make_features_torch(
-        rgba_u8: "torch.Tensor", prior_u8: "torch.Tensor | None" = None
-    ) -> "torch.Tensor":
+        rgba_u8: torch.Tensor, prior_u8: torch.Tensor | None = None
+    ) -> torch.Tensor:
         """Vectorized GPU features: (B, 4, H, W) uint8 [+ optional prior] -> (B, 8|10, H, W)."""
         f = rgba_u8.float() * (1.0 / 255.0)
         a = f[:, 3:4]
@@ -96,7 +76,7 @@ if AVAILABLE:
             feats.extend([p, p_grad])
         return torch.cat(feats, dim=1)
 
-    def max_4color_impact_torch(rgba_u8: "torch.Tensor") -> "torch.Tensor":
+    def max_4color_impact_torch(rgba_u8: torch.Tensor) -> torch.Tensor:
         """Exact vectorized GPU max channel impact across White/Black/Green/Blue in [0, 1]."""
         f = rgba_u8.float() * (1.0 / 255.0)
         rgb = f[:, :3]
@@ -116,10 +96,7 @@ if AVAILABLE:
                 if bright != 1:
                     low = low * (peak / cv.clamp_min(1e-6))
                 shifted = low.repeat(1, 3, 1, 1)
-                if isinstance(high, tuple):
-                    shifted[:, 1:3] = peak
-                else:
-                    shifted[:, high : high + 1] = peak
+                shifted[:, high : high + 1] = peak
             else:
                 shifted = peak.repeat(1, 3, 1, 1)
             recolored = torch.clamp(shifted + overlay, max=1.0)
@@ -285,7 +262,7 @@ def extract_sheet_windows(
             wt = 3.0 if err_pixels >= 20 else (2.0 if (has_soft or err_pixels >= 6) else 1.0)
             for cy in ys_centers:
                 for cx in xs_centers:
-                    pos_windows.append((int(round(cy)), int(round(cx)), wt))
+                    pos_windows.append((round(cy), round(cx), wt))
             if (has_soft or err_pixels >= 12) and max(h_span, w_span) > 120:
                 if err_pixels >= 12 and p_sub is not None:
                     diff_m = island & (np.abs(m_sub.astype(np.int16) - p_sub.astype(np.int16)) >= 12)
@@ -347,7 +324,7 @@ def _state_to_fp16(state_dict: dict) -> dict[str, np.ndarray]:
     return out
 
 
-def _load_state_from_npz(saved, prefix: str, model: "CloakUNet", dev):
+def _load_state_from_npz(saved, prefix: str, model: CloakUNet, dev):
     state = {}
     for k in model.state_dict():
         arr = saved[prefix + k]
@@ -494,7 +471,7 @@ def _hann_window(size: int) -> np.ndarray:
     return np.maximum(w2, 1e-3)
 
 
-def _forward_tta_stack(model: "CloakUNet", x_t: "torch.Tensor", use_amp: bool, amp_dtype, tta: bool):
+def _forward_tta_stack(model: CloakUNet, x_t: torch.Tensor, use_amp: bool, amp_dtype, tta: bool):
     """Return list of probability tensors across TTA orientations for mean + uncertainty."""
     transforms = (
         (lambda t: t, lambda t: t),
@@ -516,7 +493,7 @@ def _forward_tta_stack(model: "CloakUNet", x_t: "torch.Tensor", use_amp: bool, a
 
 
 def predict_models(
-    models: list["CloakUNet"],
+    models: list[CloakUNet],
     rgba: np.ndarray,
     progress=None,
     *,
@@ -538,7 +515,6 @@ def predict_models(
     win = _hann_window(TILE_SIZE)
     use_amp = dev.type == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp and amp_dtype == torch.float16)
 
     ys = list(range(0, max(1, h - TILE_SIZE + 1), TILE_STRIDE))
     if not ys or ys[-1] + TILE_SIZE < h:
@@ -631,6 +607,7 @@ def build(
     *,
     prior_map: dict[str, np.ndarray] | None = None,
     base_archive: Path | None = None,
+    loaded_sheets: list | None = None,
     base: int = DEFAULT_BASE,
     steps: int = 1800,
     batch_size: int = 24,
@@ -639,7 +616,7 @@ def build(
 ):
     """Train a version-8 K-fold Residual or Standalone U-Net archive."""
     require_torch()
-    from model import fingerprint, read_pair
+    from model import iter_training_sheets
 
     residual = prior_map is not None
     holdout = Holdout()
@@ -647,24 +624,12 @@ def build(
     crops_by_key = {}
     rng = np.random.default_rng(20261224)
 
-    for i, source in enumerate(sources, 1):
-        progress(f"Extracting crops {i}/{len(sources)}   {source.parent.name}/{source.name}")
-        rgba, mask = read_pair(source)
-        if mask is None:
-            progress(f"Skipped missing or unreviewed blank mask for {source.name}")
-            continue
-        key = fingerprint(rgba)
-        if holdout.reserved(source, rgba, key):
-            progress(f"Reserved for benchmark, skipping {source.parent.name}/{source.name}")
-            continue
-        label = sha256(mask).hexdigest()
-        if key in records:
-            if records[key]["mask"] != label:
-                raise ValueError(
-                    f"Identical artwork with conflicting masks. Select just one of "
-                    f"{records[key]['path']} and {source}."
-                )
-            continue
+    sheets_iter = (
+        loaded_sheets
+        if loaded_sheets is not None
+        else iter_training_sheets(sources, holdout, progress, label="Extracting crops")
+    )
+    for source, key, label, rgba, mask in sheets_iter:
         prior = prior_map[key] if residual else None
         items = extract_sheet_windows(rgba, mask, rng, prior=prior)
         if not items:
@@ -715,10 +680,7 @@ def build(
         del ema, train_crops
         gc.collect()
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        np.savez_compressed(tmp, **payload)
-    Path(tmp.name).replace(target)
+    ink_update.save_npz(target, **payload)
     return records
 
 
@@ -747,15 +709,10 @@ def build_residual(
         resolved_base = inner
 
     holdout = Holdout()
+    loaded = list(model.iter_training_sheets(sources, holdout, progress, label="Loading sheets"))
     prior_map = {}
-    for i, source in enumerate(sources, 1):
-        rgba, mask = model.read_pair(source)
-        if mask is None:
-            continue
-        key = model.fingerprint(rgba)
-        if holdout.reserved(source, rgba, key) or key in prior_map:
-            continue
-        progress(f"Computing held-out base prior {i}/{len(sources)}   {source.parent.name}/{source.name}")
+    for i, (source, key, _, _, _) in enumerate(loaded, 1):
+        progress(f"Computing held-out base prior {i}/{len(loaded)}   {source.parent.name}/{source.name}")
         res = model.review(resolved_base, source, progress=lambda _: None, use_decisions=False)
         prior_map[key] = res.proposal
 
@@ -765,6 +722,7 @@ def build_residual(
         progress,
         prior_map=prior_map,
         base_archive=resolved_base,
+        loaded_sheets=loaded,
         base=base,
         steps=steps,
         batch_size=batch_size,

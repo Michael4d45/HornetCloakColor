@@ -73,21 +73,27 @@ class SpillTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly"):
                 spill_update.pack(old, new, target, {})
             spill_update.pack(old, new, target, rows)
+            def assert_stages(archive, stages):
+                with (
+                    patch.object(model, "fit") as pixel,
+                    patch.object(model.edges, "fit") as edge,
+                    patch.object(model.motion, "fit") as motion,
+                ):
+                    for options, value, blur in stages:
+                        model.load_model(archive, self.art, lambda _: None, True, **options)
+                        for fn in (pixel, edge):
+                            np.testing.assert_array_equal(fn.call_args.args[0], [[value]])
+                        np.testing.assert_array_equal(motion.call_args.args[0], [[blur]])
+
             samples, ink = [], {}
-            with (
-                patch.object(model, "fit") as pixel,
-                patch.object(model.edges, "fit") as edge,
-                patch.object(model.motion, "fit") as motion,
-            ):
-                for options, value, blur in [
+            assert_stages(
+                target,
+                [
                     ({"ink_targets": ink, "spill_samples": samples}, 13, 15),
                     ({"ink_refit": True}, 15, 15),
                     ({}, 14, 14),
-                ]:
-                    model.load_model(target, self.art, lambda _: None, True, **options)
-                    for fn in (pixel, edge):
-                        np.testing.assert_array_equal(fn.call_args.args[0], [[value]])
-                    np.testing.assert_array_equal(motion.call_args.args[0], [[blur]])
+                ],
+            )
             np.testing.assert_array_equal(samples, np.ones((1, 1, 5)))
             self.assertEqual(list(ink.values()), [1])
 
@@ -103,18 +109,12 @@ class SpillTests(unittest.TestCase):
             examples = {k: np.array([[0, 0, 9, i]], np.uint8) for i, k in enumerate(keys)}
             spill_update.pack(target, latest, packed, examples, coverage=True)
             coverage = []
-            with (
-                patch.object(model, "fit") as pixel,
-                patch.object(model.edges, "fit") as edge,
-                patch.object(model.motion, "fit") as motion,
-            ):
-                for options, value, blur in [
+            assert_stages(
+                packed,
+                [
                     ({"ink_targets": {}, "coverage_samples": coverage}, 13, 15),
                     ({"ink_refit": True}, 15, 15),
                     ({}, 17, 17),
-                ]:
-                    model.load_model(packed, self.art, lambda _: None, True, **options)
-                    for fn in (pixel, edge):
-                        np.testing.assert_array_equal(fn.call_args.args[0], [[value]])
-                    np.testing.assert_array_equal(motion.call_args.args[0], [[blur]])
+                ],
+            )
             np.testing.assert_array_equal(coverage, [examples["other"]])

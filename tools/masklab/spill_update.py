@@ -1,64 +1,44 @@
 """Guard a retrain after reviewing neutral specks and partial edge coverage."""
 
-import json
-from pathlib import Path
-from tempfile import NamedTemporaryFile
-
 import cv2
+import ink_update
 import numpy as np
 
 
 def pack(prior, refit, target, samples, *, coverage=False):
     """Keep the original predictor intact, sharing any unchanged arrays with the refit."""
-    with np.load(prior, allow_pickle=False) as old, np.load(refit, allow_pickle=False) as new:
-        versions = (4, 6, 7) if coverage else (5,)
-        if (
-            int(old["version"]) not in versions
-            or int(new["version"]) != 4
-            or old["holdout"] != new["holdout"]
-        ):
-            raise ValueError("Incompatible previous profile or full refit.")
-        before, after = (json.loads(str(z["records"])) for z in (old, new))
-        if list(before) != list(after) or {k for k in before if before[k] != after[k]} != set(
-            samples
-        ):
-            raise ValueError("Examples must cover exactly the changed training sheets.")
-        data = {k: new[k] for k in new.files}
-        replaceable = {"model", "edge_model", "motion_model", "records"}
-        for key in samples:
-            replaceable.update((key, "edges_" + key, "motion_" + key))
-        for name in old.files:
-            # The refit owns per-sheet trail models, including removed examples.
-            if name.startswith("trail_"):
-                continue
-            if name not in data:
-                data[name] = old[name]  # Previous ink examples and original predictors
-            elif name != "version" and not np.array_equal(old[name], data[name]):
-                if name not in replaceable:
-                    raise ValueError("Unexpected changes to region or unrelated training samples.")
-                # Keep the original predictor across successive refits.
-                if "anchor_" + name not in old:
-                    data["anchor_" + name] = old[name]
-        for key, rows in samples.items():
-            if coverage:
-                data.pop("coverage_" + key, None)
-                if len(rows):
-                    data["coverage_" + key] = rows
-            else:
-                data["spill_" + key] = rows[:, [0, 1, 2, 3, -1]]
-        data["version"] = 7 if coverage else 6
-    target.parent.mkdir(exist_ok=True, parents=True)
-    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-        try:
-            np.savez_compressed(tmp, **data)
-        except Exception:
-            tmp_path.unlink(missing_ok=True)
-            raise
-    try:
-        tmp_path.replace(target)
-    finally:
-        tmp_path.unlink(missing_ok=True)
+    old, data, _ = ink_update.load_pack_pair(
+        prior,
+        refit,
+        samples,
+        (4, 6, 7) if coverage else (5,),
+        "Incompatible previous profile or full refit.",
+        "Examples must cover exactly the changed training sheets.",
+    )
+    replaceable = {"model", "edge_model", "motion_model", "records"}
+    for key in samples:
+        replaceable.update((key, "edges_" + key, "motion_" + key))
+    for name in old:
+        # The refit owns per-sheet trail models, including removed examples.
+        if name.startswith("trail_"):
+            continue
+        if name not in data:
+            data[name] = old[name]  # Previous ink examples and original predictors
+        elif name != "version" and not np.array_equal(old[name], data[name]):
+            if name not in replaceable:
+                raise ValueError("Unexpected changes to region or unrelated training samples.")
+            # Keep the original predictor across successive refits.
+            if "anchor_" + name not in old:
+                data["anchor_" + name] = old[name]
+    for key, rows in samples.items():
+        if coverage:
+            data.pop("coverage_" + key, None)
+            if len(rows):
+                data["coverage_" + key] = rows
+        else:
+            data["spill_" + key] = rows[:, [0, 1, 2, 3, -1]]
+    data["version"] = 7 if coverage else 6
+    ink_update.save_npz(target, **data)
 
 
 def candidates(rgba, proposal, rejected, examples):

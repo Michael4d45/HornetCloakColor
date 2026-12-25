@@ -71,20 +71,6 @@ class EdgeTests(unittest.TestCase):
         self.assertTrue(report["edge_tiles_xy"])
         self.assertFalse(mask_path(source).exists())
 
-    def test_legacy_profile_uses_original_model(self):
-        a = self.pair("old", 0)
-        build(self.profile, [a], quiet)
-        with np.load(self.profile) as data:
-            legacy = {k: data[k] for k in data.files if not k.startswith("edge")}
-        legacy["version"] = 2
-        for k in json.loads(str(legacy["records"])):
-            arr = legacy["regions_" + k]
-            legacy["regions_" + k] = np.column_stack([arr[:, :48], arr[:, -1]])
-        np.savez(self.profile, **legacy)
-        result = review(self.profile, self.pair("b", 1), quiet)
-        self.assertIsNone(result.coarse)
-        self.assertIsNone(result.edge_tiles)
-
     def test_edge_context_has_no_block_seam(self):
         a = np.random.default_rng(4).integers(0, 256, (60, 660, 4), dtype=np.uint8)
         x, y = np.array([512, 513, 638]), np.array([0, 39, 59])

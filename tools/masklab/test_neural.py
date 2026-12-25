@@ -32,7 +32,8 @@ class NeuralTests(unittest.TestCase):
         rgba = np.array(
             [[[120, 60, 64, 0], [120, 60, 64, 255], [200, 165, 167, 255]]], dtype=np.uint8
         )
-        feats = neural.make_features(rgba)
+        t_rgba = neural.torch.from_numpy(np.transpose(rgba, (2, 0, 1))[None])
+        feats = neural.make_features_torch(t_rgba)[0].numpy()
         self.assertEqual(feats.shape, (8, 1, 3))
         np.testing.assert_allclose(feats[:, 0, 0], 0.0)
         self.assertAlmostEqual(float(feats[7, 0, 1]), 0.0, places=4)
@@ -55,14 +56,14 @@ class NeuralTests(unittest.TestCase):
     def test_build_and_review_version8_round_trip(self):
         s1, rgba1, _ = self._make_sheet("a", 0)
         s2, rgba2, _ = self._make_sheet("b", 4)
-        s3, rgba3, _ = self._make_sheet("c", 8)
+        _s3, rgba3, _ = self._make_sheet("c", 8)
         prior_map = {
             model.fingerprint(rgba1): np.zeros((96, 96), np.uint8),
             model.fingerprint(rgba2): np.zeros((96, 96), np.uint8),
         }
         # Give prior a tiny seed inside the cloak island so zero-island guard stays active
-        for k in prior_map:
-            prior_map[k][20:30, 20:30] = 200
+        for prior in prior_map.values():
+            prior[20:30, 20:30] = 200
         out = self.root / "neural_test.npz"
         records = neural.build(
             out,
@@ -76,7 +77,7 @@ class NeuralTests(unittest.TestCase):
         )
         self.assertEqual(len(records), 2)
         self.assertEqual(model.profile_version(out), neural.VERSION)
-        pred_held, std_held, held = neural.predict_profile(
+        pred_held, _std_held, held = neural.predict_profile(
             out, rgba1, progress=lambda _: None, prior=prior_map[model.fingerprint(rgba1)], tta=True, return_std=True
         )
         self.assertTrue(held)
@@ -112,12 +113,12 @@ class NeuralTests(unittest.TestCase):
         self.assertEqual(model.profile_version(target), neural.VERSION)
 
     def test_v8_residual_review_preserves_profile_stem_filter_state_and_motion_flag(self):
-        import json
         from unittest.mock import patch
+
         import ui
 
-        s1, rgba1, _ = self._make_sheet("r1", 0)
-        s2, rgba2, _ = self._make_sheet("r2", 4)
+        s1, _rgba1, _ = self._make_sheet("r1", 0)
+        s2, _rgba2, _ = self._make_sheet("r2", 4)
         # Include >=64 soft edge pixels and adjacent visible 0-mask rim pixels per sheet
         # so edges.fit produces an edge expert and exercises ink_decisions.
         for src, shift in ((s1, 0), (s2, 4)):
@@ -176,12 +177,13 @@ class NeuralTests(unittest.TestCase):
     def test_train_single_fold_enables_grad_scaler_on_fp16_cuda(self):
         from unittest.mock import MagicMock, patch
 
-        s1, rgba1, mask1 = self._make_sheet("g1", 0)
+        _s1, rgba1, mask1 = self._make_sheet("g1", 0)
         crops = neural.extract_sheet_windows(rgba1, mask1, np.random.default_rng(1))
         fake_scaler = MagicMock()
         fake_scaler.is_enabled.return_value = True
         fake_scaler.get_scale.return_value = 65536.0
         fake_scaler.scale.side_effect = lambda loss: loss
+        fake_scaler.step.side_effect = lambda opt: opt.step()
 
         fake_dev = MagicMock()
         fake_dev.type = "cuda"

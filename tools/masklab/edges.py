@@ -524,11 +524,8 @@ def calibrate_fabric(rgba, proposal):
     cloth = visible & (red >= 10) & (r > b) & (cv2.subtract(g, b) <= 2) & (proposal >= 180)
     gray = visible & (red < 3) & (g >= 10)
 
-    def count(field):
-        return cv2.boxFilter(field.astype(np.uint8), -1, (5, 5), normalize=False)[y, x]
-
-    near_cloth = count(cloth) >= 9
-    near_gray = count(gray) >= 2
+    near_cloth = _neighbors(cloth)[y, x] >= 9
+    near_gray = _neighbors(gray)[y, x] >= 2
     local_red = cv2.blur(cv2.multiply(red, a, scale=1 / 255), (5, 5))[y, x]
     r, g, b, a = rgba[y, x].astype(np.float32).T
     d = r - g

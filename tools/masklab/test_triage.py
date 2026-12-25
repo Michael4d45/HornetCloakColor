@@ -84,31 +84,24 @@ class TriageTests(unittest.TestCase):
         )
 
     def test_ink_style_changes_future_refinement_without_veto_or_mask_edit(self):
-        _, item = self.queue()
-        item.update(decision="ink-preserve", note="Dark interior seam")
-        self.assertEqual(self.apply(False)["ink_styles"], 1)
-        self.assertFalse(self.registry.exists())
-        self.assertEqual(self.apply()["changed_pixels"], 0)
-        np.testing.assert_array_equal(read_pair(self.source)[1], self.result.old)
-        styles = ink_decisions(decisions(self.registry), "test")
-        self.assertEqual(styles[tuple(item["size"])][item["sprite"]], "preserve")
-        self.assertFalse(ink_decisions(decisions(self.registry), "different"))
-        self.assertEqual(
-            apply_feedback(self.result.rgba, self.result.proposal, None, self.registry), (None, 0)
-        )
+        for choice, expected in (("ink-preserve", "preserve"), ("ink-feather", "feather")):
+            self.registry.unlink(missing_ok=True)
+            _, item = self.queue()
+            item.update(decision=choice, note="Dark interior seam")
+            self.assertEqual(self.apply(False)["ink_styles"], 1)
+            self.assertFalse(self.registry.exists())
+            self.assertEqual(self.apply()["changed_pixels"], 0)
+            np.testing.assert_array_equal(read_pair(self.source)[1], self.result.old)
+            styles = ink_decisions(decisions(self.registry), "test")
+            self.assertEqual(styles[tuple(item["size"])][item["sprite"]], expected)
+            self.assertFalse(ink_decisions(decisions(self.registry), "different"))
+            self.assertEqual(
+                apply_feedback(self.result.rgba, self.result.proposal, None, self.registry),
+                (None, 0),
+            )
         item.update(decision="accept")
         self.apply()
         self.assertEqual(ink_decisions(decisions(self.registry), "test"), styles)
-
-    def test_feather_decision_is_scoped_to_reviewed_art_and_profile(self):
-        _, item = self.queue()
-        item.update(decision="ink-feather", note="Soft seam beside a thin ink line")
-        self.assertEqual(self.apply()["changed_pixels"], 0)
-        known = decisions(self.registry)
-        styles = ink_decisions(known, "test")
-        self.assertEqual(styles[tuple(item["size"])][item["sprite"]], "feather")
-        self.assertEqual(ink_decisions(known, "another"), {})
-        np.testing.assert_array_equal(read_pair(self.source)[1], self.result.old)
 
     def test_reviewed_ink_cannot_overwrite_a_filter_decision(self):
         (item,) = self.queue("empty")
@@ -261,6 +254,7 @@ class TriageTests(unittest.TestCase):
 
     def test_colors_tint_delta_honors_arbitrary_tuple_channels_and_platform_addressables(self):
         from unittest.mock import patch
+
         import animation_index
         import colors
 

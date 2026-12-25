@@ -1,12 +1,11 @@
 """Rank small mask regions for review, without needing a reference at inference."""
 
 import json
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import animation
 import colors
 import cv2
+import ink_update
 import lightgbm as lgb
 import numpy as np
 from animation_index import INDEX
@@ -222,6 +221,7 @@ def regions(source, rgba, mask, reference=None, *, index=INDEX, sheets=SHEETS):
 def fit(x, y, weights=None, group_sizes=None):
     min_leaf = min(35, max(2, len(y) // 10))
     params = {
+        "objective": "rank_xendcg",
         "learning_rate": 0.04,
         "num_leaves": 39,
         "min_data_in_leaf": min_leaf,
@@ -234,17 +234,14 @@ def fit(x, y, weights=None, group_sizes=None):
         "force_col_wise": True,
         "verbosity": -1,
     }
-    if group_sizes is not None:
-        # LightGBM caps query groups at 10,000 rows; split huge atlases into <=4,000-row groups.
-        chunked = []
-        for size in group_sizes:
-            for start in range(0, size, 4000):
-                chunked.append(min(4000, size - start))
-        rel = np.clip(np.rint(np.log1p(y) * 2.0), 0, 15).astype(np.int32)
-        ds = lgb.Dataset(x, label=rel, group=chunked, weight=weights)
-        return lgb.train(dict(params, objective="rank_xendcg"), ds, num_boost_round=300)
-    ds = lgb.Dataset(x, label=np.log1p(y), weight=weights)
-    return lgb.train(dict(params, objective="regression"), ds, num_boost_round=220)
+    # LightGBM caps query groups at 10,000 rows; split huge atlases into <=4,000-row groups.
+    chunked = []
+    for size in group_sizes or [len(y)]:
+        for start in range(0, size, 4000):
+            chunked.append(min(4000, size - start))
+    rel = np.clip(np.rint(np.log1p(y) * 2.0), 0, 15).astype(np.int32)
+    ds = lgb.Dataset(x, label=rel, group=chunked, weight=weights)
+    return lgb.train(params, ds, num_boost_round=300)
 
 
 def evaluate(scores, y):
@@ -345,17 +342,14 @@ def train(before, proposals=(), *, target=MODEL, sheets=SHEETS, index=INDEX, pro
                 k: float(np.mean([r[k] / r["total"] for r in group]))
                 for k in ("captured", "uncertainty")
             }
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
-        np.savez_compressed(
-            stream,
-            version=VERSION,
-            holdout=Holdout().version,
-            assignments=json.dumps(assignments),
-            report=json.dumps(report),
-            **models,
-        )
-    Path(stream.name).replace(target)
+    ink_update.save_npz(
+        target,
+        version=VERSION,
+        holdout=Holdout().version,
+        assignments=json.dumps(assignments),
+        report=json.dumps(report),
+        **models,
+    )
     target.with_suffix(".json").write_text(
         json.dumps(dict(report, examples=rows), indent=2) + "\n", encoding="utf8"
     )

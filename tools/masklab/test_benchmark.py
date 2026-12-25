@@ -47,10 +47,10 @@ class BenchmarkTests(unittest.TestCase):
                 )
                 if delta or spill:
                     with self.assertRaisesRegex(ValueError, "unchanged"):
-                        benchmarking.guarded_build(self.profile, [], report, work=self.root)
+                        safety.train(self.profile, [], against=report, work=self.root)
                     self.assertEqual(self.profile.read_bytes(), b"live")
                 else:
-                    benchmarking.guarded_build(self.profile, [], report, work=self.root)
+                    safety.train(self.profile, [], against=report, work=self.root)
                     self.assertEqual(self.profile.read_bytes(), b"new")
 
     def setUp(self):

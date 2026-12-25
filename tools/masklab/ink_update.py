@@ -63,32 +63,61 @@ def combine(prior, refit, points):
         prior[y, x] = np.clip(refit[y, x], min(original, target), max(original, target))
 
 
-def pack(prior, refit, target, samples):
-    """Keep both predictors and enough data to exclude a whole sheet from both."""
+def save_npz(target, **data):
+    """Atomically write a compressed .npz archive, cleaning up the temp file on failure."""
+    target.parent.mkdir(exist_ok=True, parents=True)
+    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+        try:
+            np.savez_compressed(tmp, **data)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+    try:
+        tmp_path.replace(target)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def load_pack_pair(prior, refit, samples, prior_versions, incompatible_msg, mismatch_msg):
+    """Load and validate a (prior, refit) profile pair for guarded packing."""
     with np.load(prior, allow_pickle=False) as old, np.load(refit, allow_pickle=False) as new:
-        if int(old["version"]) != 4 or int(new["version"]) != 4 or old["holdout"] != new["holdout"]:
-            raise ValueError("An ink update requires two compatible version 4 profiles.")
+        if (
+            int(old["version"]) not in prior_versions
+            or int(new["version"]) != 4
+            or old["holdout"] != new["holdout"]
+        ):
+            raise ValueError(incompatible_msg)
         before, after = (json.loads(str(z["records"])) for z in (old, new))
         if list(before) != list(after) or {k for k in before if before[k] != after[k]} != set(
             samples
         ):
-            raise ValueError("The ink examples must cover exactly the changed training sheets.")
-        data = {k: new[k] for k in new.files}
-        if not np.array_equal(old["motion_model"], data["motion_model"]):
-            raise ValueError("A motion model change requires a full rebuild.")
-        for key in before:
-            prefixes = (
-                ("motion_", "regions_") if key in samples else ("motion_", "regions_", "", "edges_")
-            )
-            for prefix in prefixes:
-                if not np.array_equal(old[prefix + key], data[prefix + key]):
-                    raise ValueError("Training samples changed outside the reviewed ink update.")
-        for key in ["model", "edge_model", "records", *samples, *("edges_" + k for k in samples)]:
-            data["prior_" + key] = old[key]
-        for key, rows in samples.items():
-            data["ink_" + key] = rows
-        data["version"] = 5
-    target.parent.mkdir(exist_ok=True, parents=True)
-    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        np.savez_compressed(tmp, **data)
-    Path(tmp.name).replace(target)
+            raise ValueError(mismatch_msg)
+        return {k: old[k] for k in old.files}, {k: new[k] for k in new.files}, before
+
+
+def pack(prior, refit, target, samples):
+    """Keep both predictors and enough data to exclude a whole sheet from both."""
+    old, data, before = load_pack_pair(
+        prior,
+        refit,
+        samples,
+        (4,),
+        "An ink update requires two compatible version 4 profiles.",
+        "The ink examples must cover exactly the changed training sheets.",
+    )
+    if not np.array_equal(old["motion_model"], data["motion_model"]):
+        raise ValueError("A motion model change requires a full rebuild.")
+    for key in before:
+        prefixes = (
+            ("motion_", "regions_") if key in samples else ("motion_", "regions_", "", "edges_")
+        )
+        for prefix in prefixes:
+            if not np.array_equal(old[prefix + key], data[prefix + key]):
+                raise ValueError("Training samples changed outside the reviewed ink update.")
+    for key in ["model", "edge_model", "records", *samples, *("edges_" + k for k in samples)]:
+        data["prior_" + key] = old[key]
+    for key, rows in samples.items():
+        data["ink_" + key] = rows
+    data["version"] = 5
+    save_npz(target, **data)

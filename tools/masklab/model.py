@@ -126,6 +126,31 @@ def profile_path(name, work=WORK):
     return work / "profiles" / (name + ".npz")
 
 
+def iter_training_sheets(sources, holdout, progress, label="Sampling"):
+    """Load distinct, non-benchmark training sheets and reject conflicting duplicate labels."""
+    seen = {}
+    for i, source in enumerate(sources, 1):
+        progress(f"{label} {i}/{len(sources)}   {source.parent.name}/{source.name}")
+        rgba, mask = read_pair(source)
+        if mask is None:
+            progress(f"Skipped missing or unreviewed blank mask for {source.name}")
+            continue
+        key = fingerprint(rgba)
+        if holdout.reserved(source, rgba, key):
+            progress(f"Reserved for benchmark, skipping {source.parent.name}/{source.name}")
+            continue
+        mask_digest = sha256(mask).hexdigest()
+        if key in seen:
+            if seen[key]["mask"] != mask_digest:
+                raise ValueError(
+                    f"Identical artwork with conflicting masks. Select just one of "
+                    f"{seen[key]['path']} and {source}."
+                )
+            continue
+        seen[key] = {"path": str(source.resolve()), "mask": mask_digest}
+        yield source, key, mask_digest, rgba, mask
+
+
 def build(target, sources, progress=print):
     """Fit a scratch archive. Route writes to the live profile store through validation."""
     if target.parent.resolve() == (WORK / "profiles").resolve():
@@ -136,24 +161,7 @@ def build(target, sources, progress=print):
     samples, records, regions, boundaries = {}, {}, {}, {}
     blurs = {}
     trail_models = {}
-    for i, source in enumerate(sources, 1):
-        progress(f"Sampling {i}/{len(sources)}   {source.parent.name}/{source.name}")
-        rgba, mask = read_pair(source)
-        if mask is None:
-            progress(f"Skipped missing or unreviewed blank mask for {source.name}")
-            continue
-        key = fingerprint(rgba)
-        if holdout.reserved(source, rgba, key):
-            progress(f"Reserved for benchmark, skipping {source.parent.name}/{source.name}")
-            continue
-        label = sha256(mask).hexdigest()
-        if key in records:
-            if records[key]["mask"] != label:
-                raise ValueError(
-                    f"Identical artwork with conflicting masks. Select just one of "
-                    f"{records[key]['path']} and {source}."
-                )
-            continue
+    for source, key, label, rgba, mask in iter_training_sheets(sources, holdout, progress):
         seed = int(key[:8], 16)
         samples[key] = sample(rgba, mask, seed)
         boundaries["edges_" + key] = edges.sample(rgba, mask, seed)
@@ -171,23 +179,20 @@ def build(target, sources, progress=print):
     expert = edges.fit(list(boundaries.values()), THREADS)
     progress("Training the motion blur model…")
     specialist = motion.fit(list(blurs.values()), THREADS)
-    target.parent.mkdir(exist_ok=True, parents=True)
-    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        np.savez_compressed(
-            tmp,
-            version=4,
-            motion_model=specialist.model_to_string() if specialist is not None else "",
-            **blurs,
-            **trail_models,
-            holdout=holdout.version,
-            edge_model=expert.model_to_string() if expert is not None else "",
-            **boundaries,
-            records=json.dumps(records),
-            model=model.model_to_string(),
-            **samples,
-            **regions,
-        )
-    Path(tmp.name).replace(target)
+    ink_update.save_npz(
+        target,
+        version=4,
+        motion_model=specialist.model_to_string() if specialist is not None else "",
+        **blurs,
+        **trail_models,
+        holdout=holdout.version,
+        edge_model=expert.model_to_string() if expert is not None else "",
+        **boundaries,
+        records=json.dumps(records),
+        model=model.model_to_string(),
+        **samples,
+        **regions,
+    )
     return records
 
 

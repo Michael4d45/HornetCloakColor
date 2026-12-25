@@ -116,13 +116,6 @@ def regressions(changes):
     ]
 
 
-def guarded_build(target, sources, baseline, *, work=WORK, progress=print):
-    """Use the same replacement checks for callers of the original API."""
-    from safety import train
-
-    return train(target, sources, progress, against=baseline, work=work)
-
-
 def run(profile, *, against=None, work=WORK, sheets=SHEETS, progress=print, refine_motion=True):
     holdout = Holdout()
     with np.load(profile, allow_pickle=False) as archive:
