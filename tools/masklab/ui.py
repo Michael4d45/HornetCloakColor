@@ -49,6 +49,7 @@ def render(rgba, old, proposal, draft, mode, *, tint="Overlay"):
     """Composite only the visible viewport."""
     if mode == "Draft mask":
         return draft
+    layer = None
     if mode not in ("Original", "Difference"):
         layer = {"Existing": old, "Draft": draft}.get(mode, proposal)
         if tint and tint != "Overlay" and layer is not None:

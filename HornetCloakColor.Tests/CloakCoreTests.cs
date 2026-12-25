@@ -131,12 +131,7 @@ namespace HornetCloakColor.Tests
             Assert.Equal(CloakColor.PureWhite, ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "#FFFFFF"));
             Assert.Equal(CloakColor.PureWhite, ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "255,255,255"));
             Assert.Equal(CloakColor.Default, ColorPresetCatalog.ResolveUsername(UsernamePreset.Custom, "#FFFFFF", cloak));
-            Assert.Equal(
-                CloakApplyIntent.ApplyCloakShader,
-                CloakMaterialPool<object>.DecideIntent(
-                    ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "#FFFFFF"),
-                    hasCloakShader: true,
-                    hasMask: true));
+            Assert.False(new CloakAppearance(ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "#FFFFFF"), 1f).IsVanilla);
 
             foreach (CloakPreset p in Enum.GetValues(typeof(CloakPreset)))
             {

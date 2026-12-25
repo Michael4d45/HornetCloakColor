@@ -165,3 +165,23 @@ class DetectorTests(unittest.TestCase):
             booster.return_value.predict.return_value = raw_logits
             ranking = detector.rank(self.src, self.art, self.mask, target=out, index=self.index)
         self.assertEqual([r["score"] for r in ranking], [25.0, 18.0, 14.0, 12.0, -20.0])
+
+    def test_inspect_skips_incompatible_v2_detector_without_discarding_prediction(self):
+        v2 = self.root / "detector_v2.npz"
+        np.savez(
+            v2,
+            version=2,
+            holdout=detector.Holdout().version,
+            assignments=json.dumps({}),
+            model_5="stub",
+        )
+        proposal = np.full_like(self.mask, 128)
+        result = model.Review(self.src, "Test", self.art, self.mask, proposal, False, None, [])
+        messages = []
+        with patch.object(detector, "MODEL", v2):
+            out = detector.inspect(result, messages.append)
+        self.assertIs(out, result)
+        self.assertIsNone(result.prediction_risks)
+        self.assertIsNone(result.saved_risks)
+        np.testing.assert_array_equal(result.proposal, proposal)
+        self.assertTrue(any("Skipping error ranking" in m for m in messages))

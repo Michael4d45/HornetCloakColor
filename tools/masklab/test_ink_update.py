@@ -74,7 +74,7 @@ class InkUpdateTests(unittest.TestCase):
                     data["motion_" + k] = data["regions_" + k] = np.array([])
                 np.savez(
                     path,
-                    version=4,
+                    version=7,
                     holdout="same",
                     records=json.dumps(dict.fromkeys(samples, index)),
                     model="",

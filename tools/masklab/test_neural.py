@@ -174,21 +174,87 @@ class NeuralTests(unittest.TestCase):
         self.assertIsNotNone(res.baseline)
         self.assertEqual(int(res.proposal[64:84, 60:84].sum()), 0)
 
-    def test_train_single_fold_enables_grad_scaler_on_fp16_cuda(self):
+    def test_v8_residual_review_enforces_rectangle_exclusion_on_neural_additions(self):
+        from unittest.mock import patch
+
+        from feedback import identity
+
+        s1, rgba1, _ = self._make_sheet("rect1", 0)
+        s2, _rgba2, _ = self._make_sheet("rect2", 4)
+        base_arc = self.root / "base.npz"
+        model.build(base_arc, [s1, s2], progress=lambda _: None)
+        v8_res = self.root / "Gameplay.npz"
+        neural.build_residual(
+            v8_res, [s1, s2], base_arc, progress=lambda _: None, base=8, steps=2, batch_size=2, folds=2
+        )
+
+        # Cloak island spans y=16..56, x=16..56 (40x40). Exclude right half rect [20, 0, 40, 40].
+        patch_rgba = rgba1[16:56, 16:56]
+        island = patch_rgba[:, :, 3] > 0
+        key = identity(patch_rgba, island)
+        known = {
+            key: {
+                "size": [40, 40, int(island.sum())],
+                "rect": [20, 0, 40, 40],
+                "reason": "Exclude right half of merged sprite",
+            }
+        }
+        # Base predicts ONLY the left half (so base apply_feedback skips the right rect!),
+        # while the neural model adds coverage into the excluded right half.
+        base_pred = np.zeros((96, 96), np.uint8)
+        base_pred[16:56, 16:36] = 220
+        neural_pred = base_pred.copy()
+        neural_pred[16:56, 36:56] = 200
+
+        with (
+            patch.object(model, "decisions", return_value=known),
+            patch.object(model, "detect", return_value=None),
+            patch.object(model, "predict", return_value=base_pred),
+            patch.object(neural, "predict_profile", return_value=(neural_pred.copy(), True)),
+        ):
+            res = model.review(v8_res, s1, progress=lambda _: None, refine_edges=False)
+
+        # Excluded rectangle must be zeroed in final proposal, preserved in unfiltered, and counted.
+        self.assertEqual(int(res.proposal[16:56, 36:56].sum()), 0)
+        self.assertGreater(int(res.proposal[16:56, 16:36].sum()), 0)
+        self.assertIsNotNone(res.unfiltered)
+        self.assertEqual(int(res.unfiltered[16:56, 36:56].max()), 200)
+        self.assertEqual(res.reviewed_matches, 1)
+
+    def test_ui_render_difference_mode_without_saved_mask_does_not_raise(self):
+        import ui
+
+        rgba = np.full((8, 8, 4), [140, 70, 75, 255], np.uint8)
+        proposal = np.full((8, 8), 200, np.uint8)
+        out = ui.render(rgba, None, proposal, proposal, "Difference")
+        self.assertEqual(out.shape, (8, 8, 3))
+        self.assertEqual(out.dtype, np.uint8)
+
+    def test_train_single_fold_enables_grad_scaler_and_handles_overflow_skip(self):
         from unittest.mock import MagicMock, patch
 
         _s1, rgba1, mask1 = self._make_sheet("g1", 0)
         crops = neural.extract_sheet_windows(rgba1, mask1, np.random.default_rng(1))
+
+        # Step 1: overflow (scale drops 65536 -> 32768) => skip sched.step() and EMA update.
+        # Step 2: normal step (scale stays 32768) => run sched.step() and EMA update.
+        scale_seq = iter([65536.0, 32768.0, 32768.0, 32768.0])
         fake_scaler = MagicMock()
         fake_scaler.is_enabled.return_value = True
-        fake_scaler.get_scale.return_value = 65536.0
+        fake_scaler.get_scale.side_effect = lambda: next(scale_seq)
         fake_scaler.scale.side_effect = lambda loss: loss
-        fake_scaler.step.side_effect = lambda opt: opt.step()
+        step_calls = [0]
+
+        def fake_step(opt):
+            step_calls[0] += 1
+            if step_calls[0] == 2:
+                opt.step()
+
+        fake_scaler.step.side_effect = fake_step
 
         fake_dev = MagicMock()
         fake_dev.type = "cuda"
 
-        # Patch .to(dev) to stay on CPU while simulating a non-bf16 CUDA device.
         orig_to = neural.torch.Tensor.to
         orig_mod_to = neural.nn.Module.to
 
@@ -209,6 +275,13 @@ class NeuralTests(unittest.TestCase):
             def __exit__(self, *args):
                 return False
 
+        sched_steps = []
+        orig_sched_step = neural.torch.optim.lr_scheduler.CosineAnnealingLR.step
+
+        def spy_sched_step(self_sched, *args, **kwargs):
+            sched_steps.append(True)
+            return orig_sched_step(self_sched, *args, **kwargs)
+
         with (
             patch.object(neural.torch.cuda, "is_bf16_supported", return_value=False),
             patch.object(neural.torch.cuda, "empty_cache"),
@@ -216,6 +289,7 @@ class NeuralTests(unittest.TestCase):
             patch.object(neural.torch.amp, "autocast", return_value=_NoopCtx()),
             patch.object(neural.torch.Tensor, "to", cpu_tensor_to),
             patch.object(neural.nn.Module, "to", cpu_mod_to),
+            patch.object(neural.torch.optim.lr_scheduler.CosineAnnealingLR, "step", spy_sched_step),
         ):
             neural._train_single_fold(
                 crops,
@@ -233,3 +307,5 @@ class NeuralTests(unittest.TestCase):
         self.assertEqual(fake_scaler.unscale_.call_count, 2)
         self.assertEqual(fake_scaler.step.call_count, 2)
         self.assertEqual(fake_scaler.update.call_count, 2)
+        # Constructor calls step() once + 1 non-overflow training step = 2 (step 1 overflow was skipped!).
+        self.assertEqual(len(sched_steps), 2)

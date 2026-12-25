@@ -181,7 +181,7 @@ def build(target, sources, progress=print):
     specialist = motion.fit(list(blurs.values()), THREADS)
     ink_update.save_npz(
         target,
-        version=4,
+        version=7,
         motion_model=specialist.model_to_string() if specialist is not None else "",
         **blurs,
         **trail_models,
@@ -274,19 +274,19 @@ def load_model(
     key = fingerprint(rgba)
     with np.load(profile, allow_pickle=False) as saved:
         version = int(saved["version"])
-        if version not in (1, 2, 3, 4, 5, 6, 7):
+        if version != 7:
             raise ValueError("Rebuild this profile with the current version of Mask Lab.")
         records = json.loads(str(saved["records"]))
         training = [k for k in records if k != key]
-        prior = version >= 5 and ink_targets is not None
-        anchor = version >= 6 and (prior or ink_refit)
-        if version >= 6 and refine_edges and spill_samples is not None:
+        prior = ink_targets is not None
+        anchor = prior or ink_refit
+        if refine_edges and spill_samples is not None:
             spill_samples.extend(saved["spill_" + k] for k in training if "spill_" + k in saved)
-        if version >= 7 and refine_edges and coverage_samples is not None:
+        if refine_edges and coverage_samples is not None:
             coverage_samples.extend(
                 saved["coverage_" + k] for k in training if "coverage_" + k in saved
             )
-        if version >= 4 and refine_edges and refine_motion and trail_models is not None:
+        if refine_edges and refine_motion and trail_models is not None:
             trail_models.extend(str(saved["trail_" + k]) for k in training if "trail_" + k in saved)
         if prior and refine_edges:
             ink_targets.update(
@@ -300,11 +300,9 @@ def load_model(
                 return saved["anchor_" + name]
             return saved[name]
 
-        regions = []
-        if filter_regions and version >= 2:
-            regions = [saved["regions_" + k] for k in training]
-        use_edges = refine_edges and version >= 3
-        use_motion = use_edges and refine_motion and version >= 4
+        regions = [saved["regions_" + k] for k in training] if filter_regions else []
+        use_edges = refine_edges
+        use_motion = use_edges and refine_motion
         if key not in records:
             text = str(weights("edge_model")) if use_edges else ""
             expert = lgb.Booster(model_str=text) if text else None
@@ -554,17 +552,31 @@ def _review_core(
             )
             prior = base_res.proposal
         proposal, held_out = neural.predict_profile(profile, rgba, progress, prior=prior)
+        known = decisions() if filter_regions and use_decisions else {}
         if base_res is not None:
-            if rejected is not None and base_res.unfiltered is not None:
-                proposal[rejected] = base_res.unfiltered[rejected]
+            base_rejected = rejected
+            matches = base_res.reviewed_matches
+            if known:
+                # Re-run feedback on neural-only coverage (e.g., rectangle exclusions where the
+                # base predicted nothing so base apply_feedback skipped the rectangle).
+                neural_only = np.where(base_rejected, 0, proposal) if base_rejected is not None else proposal
+                neural_rejected, extra_hits = apply_feedback(
+                    rgba, neural_only, None, refine_edges=False, known=known
+                )
+                if neural_rejected is not None:
+                    rejected = (
+                        neural_rejected if rejected is None else (rejected | neural_rejected)
+                    )
+                    matches += extra_hits
+            if base_rejected is not None and base_res.unfiltered is not None:
+                base_only = base_rejected & (proposal == 0)
+                proposal[base_only] = base_res.unfiltered[base_only]
             coarse = base_res.unfiltered if base_res.unfiltered is not None else prior
             swirl_count = base_res.swirl_count
             flash_count = base_res.flash_count
             motion_count = base_res.motion_count
             motion_active = base_res.motion_active
-            matches = base_res.reviewed_matches
         else:
-            known = decisions() if filter_regions and use_decisions else {}
             matches = 0
             if known:
                 rejected, matches = apply_feedback(

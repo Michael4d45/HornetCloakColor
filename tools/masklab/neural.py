@@ -606,8 +606,8 @@ def build(
     progress=print,
     *,
     prior_map: dict[str, np.ndarray] | None = None,
+    prior_fn=None,
     base_archive: Path | None = None,
-    loaded_sheets: list | None = None,
     base: int = DEFAULT_BASE,
     steps: int = 1800,
     batch_size: int = 24,
@@ -618,20 +618,22 @@ def build(
     require_torch()
     from model import iter_training_sheets
 
-    residual = prior_map is not None
+    residual = prior_map is not None or prior_fn is not None
     holdout = Holdout()
     records = {}
     crops_by_key = {}
     rng = np.random.default_rng(20261224)
 
-    sheets_iter = (
-        loaded_sheets
-        if loaded_sheets is not None
-        else iter_training_sheets(sources, holdout, progress, label="Extracting crops")
-    )
-    for source, key, label, rgba, mask in sheets_iter:
-        prior = prior_map[key] if residual else None
+    for source, key, label, rgba, mask in iter_training_sheets(
+        sources, holdout, progress, label="Extracting crops"
+    ):
+        prior = (
+            prior_map[key]
+            if prior_map is not None
+            else (prior_fn(source, key) if prior_fn is not None else None)
+        )
         items = extract_sheet_windows(rgba, mask, rng, prior=prior)
+        del rgba, mask, prior
         if not items:
             continue
         crops_by_key[key] = items
@@ -708,21 +710,16 @@ def build_residual(
             raise ValueError("Cannot build a residual profile from a standalone neural archive.")
         resolved_base = inner
 
-    holdout = Holdout()
-    loaded = list(model.iter_training_sheets(sources, holdout, progress, label="Loading sheets"))
-    prior_map = {}
-    for i, (source, key, _, _, _) in enumerate(loaded, 1):
-        progress(f"Computing held-out base prior {i}/{len(loaded)}   {source.parent.name}/{source.name}")
-        res = model.review(resolved_base, source, progress=lambda _: None, use_decisions=False)
-        prior_map[key] = res.proposal
+    def compute_prior(source: Path, _key: str) -> np.ndarray:
+        progress(f"Computing held-out base prior   {source.parent.name}/{source.name}")
+        return model.review(resolved_base, source, progress=lambda _: None, use_decisions=False).proposal
 
     return build(
         target,
         sources,
         progress,
-        prior_map=prior_map,
+        prior_fn=compute_prior,
         base_archive=resolved_base,
-        loaded_sheets=loaded,
         base=base,
         steps=steps,
         batch_size=batch_size,

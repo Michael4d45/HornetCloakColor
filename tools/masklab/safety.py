@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from hashlib import file_digest
@@ -12,6 +13,7 @@ import animation
 import benchmarking as bench
 import colors
 import cv2
+import ink_update
 import numpy as np
 from animation_index import INDEX
 from feedback import DECISIONS, islands
@@ -32,6 +34,24 @@ def digest(path):
         with path.open("rb") as f:
             return file_digest(f, "sha256").hexdigest()
     return None
+
+
+def _is_unbenchmarked(path):
+    """Fail closed: only profiles explicitly tagged unbenchmarked may retrain without stock sheets."""
+    try:
+        with np.load(path, allow_pickle=False) as saved:
+            return "unbenchmarked" in saved and bool(saved["unbenchmarked"])
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return False
+
+
+def _mark_unbenchmarked(path):
+    if not zipfile.is_zipfile(path):
+        return
+    with np.load(path, allow_pickle=False) as saved:
+        data = {k: saved[k] for k in saved.files}
+    data["unbenchmarked"] = np.array(True)
+    ink_update.save_npz(path, **data)
 
 
 def compare_sprites(rgba, expected, before, after):
@@ -199,25 +219,32 @@ def train(
                 records = neural.build_residual(candidate, sources, base_arc, progress, steps=steps)
         else:
             records = build(candidate, sources, progress)
-        state["candidate"] = digest(candidate)
         has_stock_sheets = all((sheets / name).is_file() for name in bench.Holdout().paths)
+        previous_unbenchmarked = bool(live) and _is_unbenchmarked(previous)
+        skip_benchmark = (
+            not against and not has_stock_sheets and (not live or previous_unbenchmarked)
+        )
+        if skip_benchmark:
+            _mark_unbenchmarked(candidate)
+        state["candidate"] = digest(candidate)
         baseline = None
-        if live and has_stock_sheets:
+        if live and not skip_benchmark:
             baseline = bench.run(
                 previous, work=folder / "previous", sheets=sheets, progress=progress
             )
         checks = []
-        if against or has_stock_sheets:
+        if not skip_benchmark:
             checks.append(
                 check_benchmark(
                     candidate, baseline or against, folder / "candidate", sheets, progress
                 )
             )
         else:
-            # A fresh install or custom-skin profile can train without the four stock originals.
-            state["benchmark_skipped"] = "Profile trained without the four benchmark source sheets."
+            # A new custom-skin profile (or retraining one created without stock sheets) skips the
+            # stock benchmark; replacements of benchmarked profiles always require the benchmark.
+            state["benchmark_skipped"] = "Custom profile trained without the four benchmark source sheets."
             progress(state["benchmark_skipped"])
-        if live and against and has_stock_sheets:
+        if live and against:
             checks.append(
                 check_benchmark(candidate, against, folder / "requested", sheets, progress)
             )

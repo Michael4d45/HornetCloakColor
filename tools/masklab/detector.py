@@ -22,6 +22,10 @@ FOLDS = 5
 CONTEXT_IDX = (0, 2, 4, 5, 6, 7, 8, 14, 35, 37, 38, 39, 41, 44)
 
 
+class IncompatibleDetectorError(ValueError):
+    """Raised when detector.npz does not match the current detector or benchmark version."""
+
+
 def grid(field):
     """Sum each tile, retaining right and bottom partial tiles."""
     y, x = (np.arange(0, n, SIDE) for n in field.shape)
@@ -356,12 +360,20 @@ def train(before, proposals=(), *, target=MODEL, sheets=SHEETS, index=INDEX, pro
     return report
 
 
-def rank(source, rgba, mask, *, target=MODEL, index=INDEX, sheets=SHEETS):
+def rank(source, rgba, mask, *, target=None, index=INDEX, sheets=SHEETS):
     """Score the candidate alone. Reuse a validation model for known artwork."""
+    if target is None:
+        target = MODEL
     key = fingerprint(rgba)
     with np.load(target, allow_pickle=False) as archive:
-        if int(archive["version"]) != VERSION or str(archive["holdout"]) != Holdout().version:
-            raise ValueError("Retrain the error detector with the current benchmark.")
+        if (
+            "version" not in archive
+            or int(archive["version"]) != VERSION
+            or str(archive["holdout"]) != Holdout().version
+        ):
+            raise IncompatibleDetectorError(
+                "Retrain the error detector with the current benchmark."
+            )
         assignments = json.loads(str(archive["assignments"]))
         fold = assignments.get(key, FOLDS)
         booster = lgb.Booster(model_str=str(archive[f"model_{fold}"]))
@@ -404,17 +416,22 @@ def rank(source, rgba, mask, *, target=MODEL, index=INDEX, sheets=SHEETS):
 
 def inspect(result, progress=print):
     if MODEL.is_file():
-        progress("Ranking prediction errors…")
-        result.prediction_risks = rank(result.source, result.rgba, result.proposal)
-        if result.old is not None:
-            progress("Ranking saved mask errors…")
-            result.saved_risks = rank(result.source, result.rgba, result.old)
-            # Agreement is displayed separately and never enters the learner.
-            changed = (result.proposal != result.old) & (result.rgba[:, :, 3] > 0)
-            for queue in (result.saved_risks, result.prediction_risks):
-                for row in queue:
-                    x, y, u, v = row["box"]
-                    row["disagreement"] = int(changed[y:v, x:u].sum())
+        try:
+            progress("Ranking prediction errors…")
+            result.prediction_risks = rank(result.source, result.rgba, result.proposal)
+            if result.old is not None:
+                progress("Ranking saved mask errors…")
+                result.saved_risks = rank(result.source, result.rgba, result.old)
+                # Agreement is displayed separately and never enters the learner.
+                changed = (result.proposal != result.old) & (result.rgba[:, :, 3] > 0)
+                for queue in (result.saved_risks, result.prediction_risks):
+                    for row in queue:
+                        x, y, u, v = row["box"]
+                        row["disagreement"] = int(changed[y:v, x:u].sum())
+        except IncompatibleDetectorError as exc:
+            result.prediction_risks = None
+            result.saved_risks = None
+            progress(f"Skipping error ranking: {exc}")
     return result
 
 

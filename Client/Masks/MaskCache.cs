@@ -56,8 +56,33 @@ namespace HornetCloakColor.Client
                     : $"{TextureInstanceId}:{CollectionStem}";
         }
 
+        internal sealed class DimensionRejectionCache
+        {
+            private readonly Dictionary<MaskCacheKey, (int Width, int Height)> _rejected = new();
+
+            public void Record(MaskCacheKey key, int width, int height) =>
+                _rejected[key] = (width, height);
+
+            public bool IsRejectedFor(MaskCacheKey key, int width, int height) =>
+                _rejected.TryGetValue(key, out var dims) && dims.Width == width && dims.Height == height;
+
+            public bool ShouldRetryAndClear(MaskCacheKey key, int width, int height)
+            {
+                if (!_rejected.TryGetValue(key, out var dims))
+                    return true;
+                if (dims.Width == width && dims.Height == height)
+                    return false;
+                _rejected.Remove(key);
+                return true;
+            }
+
+            public void Remove(MaskCacheKey key) => _rejected.Remove(key);
+            public void Clear() => _rejected.Clear();
+        }
+
         private static readonly Dictionary<string, Texture2D> ByMaskFilePath = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<MaskCacheKey, Texture2D?> ByTextureCollectionKey = new();
+        private static readonly DimensionRejectionCache RejectedDimensions = new();
         private static readonly Dictionary<string, Texture2D?> ByTexture2DMaskName = new(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<Texture2D, int> LastUsedScene = new();
         private static readonly Dictionary<string, int> StablePoolKeyByPath = new(StringComparer.OrdinalIgnoreCase);
@@ -102,6 +127,8 @@ namespace HornetCloakColor.Client
             var collectionStem = CloakDiskNames.CollectionFolder(tk2dCollectionName);
             var materialStem = CloakDiskNames.MaterialSpritesheetStem(materialName);
             var key = new MaskCacheKey(mainTex.GetInstanceID(), collectionStem, materialStem);
+            if (RejectedDimensions.IsRejectedFor(key, mainTex.width, mainTex.height))
+                return true;
             return ByTextureCollectionKey.TryGetValue(key, out var v) && v == null;
         }
 
@@ -167,7 +194,10 @@ namespace HornetCloakColor.Client
             if (keysToRemove != null)
             {
                 for (var i = 0; i < keysToRemove.Count; i++)
+                {
                     ByTextureCollectionKey.Remove(keysToRemove[i]);
+                    RejectedDimensions.Remove(keysToRemove[i]);
+                }
             }
 
             foreach (var tex in evictedTextures)
@@ -283,6 +313,9 @@ namespace HornetCloakColor.Client
                     MaskDiagLoggedCompositeKeys.Add(compositeKey);
             }
 
+            if (!RejectedDimensions.ShouldRetryAndClear(compositeKey, mainTex.width, mainTex.height))
+                return false;
+
             if (ByTextureCollectionKey.TryGetValue(compositeKey, out var cachedById))
             {
                 if (cachedById == null)
@@ -298,7 +331,9 @@ namespace HornetCloakColor.Client
 
                 if (cachedById.width != mainTex.width || cachedById.height != mainTex.height)
                 {
-                    ByTextureCollectionKey[compositeKey] = null;
+                    Log.Warn($"[CloakMasks] '{cachedById.name}' size {cachedById.width}x{cachedById.height} does not match atlas " +
+                             $"'{mainTex.name}' ({mainTex.width}x{mainTex.height}). Ignoring until texture dimensions change.");
+                    RejectedDimensions.Record(compositeKey, mainTex.width, mainTex.height);
                     return false;
                 }
 
@@ -326,15 +361,15 @@ namespace HornetCloakColor.Client
             if (ByMaskFilePath.TryGetValue(resolvedPath, out var alreadyLoaded) && alreadyLoaded != null)
             {
                 LastUsedScene[alreadyLoaded] = _sceneGeneration;
+                ByTextureCollectionKey[compositeKey] = alreadyLoaded;
                 if (alreadyLoaded.width != mainTex.width || alreadyLoaded.height != mainTex.height)
                 {
                     Log.Warn($"[CloakMasks] '{resolvedPath}' size {alreadyLoaded.width}x{alreadyLoaded.height} does not match atlas " +
-                             $"'{mainTex.name}' ({mainTex.width}x{mainTex.height}). Ignoring for this binding.");
-                    ByTextureCollectionKey[compositeKey] = null;
+                             $"'{mainTex.name}' ({mainTex.width}x{mainTex.height}). Ignoring until texture dimensions change.");
+                    RejectedDimensions.Record(compositeKey, mainTex.width, mainTex.height);
                     return false;
                 }
 
-                ByTextureCollectionKey[compositeKey] = alreadyLoaded;
                 mask = alreadyLoaded;
                 return true;
             }
@@ -353,17 +388,16 @@ namespace HornetCloakColor.Client
             }
 
             CacheAtlas(resolvedPath, maskTex);
+            ByTextureCollectionKey[compositeKey] = maskTex;
 
             if (maskTex.width != mainTex.width || maskTex.height != mainTex.height)
             {
                 Log.Warn($"[CloakMasks] '{resolvedPath}' size {maskTex.width}x{maskTex.height} does not match atlas " +
-                         $"'{mainTex.name}' ({mainTex.width}x{mainTex.height}). Ignoring for this binding.");
-                ByTextureCollectionKey[compositeKey] = null;
+                         $"'{mainTex.name}' ({mainTex.width}x{mainTex.height}). Ignoring until texture dimensions change.");
+                RejectedDimensions.Record(compositeKey, mainTex.width, mainTex.height);
                 if (logDetail) FinishMaskDiag();
                 return false;
             }
-
-            ByTextureCollectionKey[compositeKey] = maskTex;
 
             if (CloakDebugConfig.DumpDiscoveredTextures)
                 MaskAuthoring.CaptureExisting(mainTex, resolvedPath);

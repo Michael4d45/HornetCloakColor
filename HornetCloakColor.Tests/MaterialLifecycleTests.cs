@@ -1,6 +1,6 @@
 using System.Collections.Generic;
+using HornetCloakColor.Client;
 using HornetCloakColor.Protocol;
-using HornetCloakColor.Shared;
 using Xunit;
 
 namespace HornetCloakColor.Tests
@@ -15,29 +15,69 @@ namespace HornetCloakColor.Tests
         }
 
         [Fact]
-        public void DecideIntent_DefaultColorAlwaysRestoresVanilla()
+        public void DimensionRejectionCache_BlocksSameSizeAndRetriesWhenTextureResizes()
         {
-            Assert.Equal(
-                CloakApplyIntent.RestoreVanilla,
-                CloakMaterialPool<FakeMaterial>.DecideIntent(CloakColor.Default, hasCloakShader: true, hasMask: true));
-            Assert.Equal(
-                CloakApplyIntent.RestoreVanilla,
-                CloakMaterialPool<FakeMaterial>.DecideIntent(CloakColor.Default, hasCloakShader: false, hasMask: false));
+            var cache = new MaskCache.DimensionRejectionCache();
+            var key = new MaskCache.MaskCacheKey(101, "Knight", "atlas0");
+
+            Assert.False(cache.IsRejectedFor(key, 1024, 1024));
+            Assert.True(cache.ShouldRetryAndClear(key, 1024, 1024));
+
+            // Record dimension mismatch for an in-place resized texture -> suppresses retry loop at 512x512.
+            cache.Record(key, 512, 512);
+            Assert.True(cache.IsRejectedFor(key, 512, 512));
+            Assert.False(cache.ShouldRetryAndClear(key, 512, 512));
+
+            // Once the texture resizes back to 1024x1024, rejection clears and lookup retries.
+            Assert.False(cache.IsRejectedFor(key, 1024, 1024));
+            Assert.True(cache.ShouldRetryAndClear(key, 1024, 1024));
+            Assert.False(cache.IsRejectedFor(key, 512, 512));
+
+            // Explicit removal clears recorded rejections (e.g. during transient eviction).
+            cache.Record(key, 256, 256);
+            cache.Remove(key);
+            Assert.False(cache.IsRejectedFor(key, 256, 256));
         }
 
         [Fact]
-        public void DecideIntent_UnmaskedRendererRestoresVanillaWithoutCloning()
+        public void SpriteRendererTint_ClassifiesOwnCloneInstancesAndSourceSwapsWithoutNameGrowth()
         {
-            var color = new CloakColor(56, 170, 90);
+            Assert.Equal("Sprites-Default (CloakSpriteRecolor)", CloakSpriteRendererTint.FormatCloneName("Sprites-Default"));
             Assert.Equal(
-                CloakApplyIntent.RestoreVanilla,
-                CloakMaterialPool<FakeMaterial>.DecideIntent(color, hasCloakShader: true, hasMask: false));
+                "Sprites-Default (CloakSpriteRecolor)",
+                CloakSpriteRendererTint.FormatCloneName("Sprites-Default (CloakSpriteRecolor) (Instance)"));
+            Assert.True(CloakSpriteRendererTint.IsCloakCloneName("Sprites-Default (CloakSpriteRecolor) (Instance)"));
+            Assert.False(CloakSpriteRendererTint.IsCloakCloneName("Sprites-Default"));
+
+            // Initial bind creates a clone.
             Assert.Equal(
-                CloakApplyIntent.ApplyCloakShader,
-                CloakMaterialPool<FakeMaterial>.DecideIntent(color, hasCloakShader: true, hasMask: true));
+                CloakSpriteRendererTint.SpriteMaterialAction.CreateClone,
+                CloakSpriteRendererTint.ClassifyMaterialChange(
+                    hasClone: false, isSameCloneRef: false, isSameOriginalRef: false, sharedIsOwnClone: false));
+
+            // Re-applying with our own clone reference reuses it.
             Assert.Equal(
-                CloakApplyIntent.RestoreVanilla,
-                CloakMaterialPool<FakeMaterial>.DecideIntent(color, hasCloakShader: false, hasMask: false));
+                CloakSpriteRendererTint.SpriteMaterialAction.ReuseClone,
+                CloakSpriteRendererTint.ClassifyMaterialChange(
+                    hasClone: true, isSameCloneRef: true, isSameOriginalRef: false, sharedIsOwnClone: false));
+
+            // Returning to the same original source after Restore() reuses the existing clone.
+            Assert.Equal(
+                CloakSpriteRendererTint.SpriteMaterialAction.ReuseClone,
+                CloakSpriteRendererTint.ClassifyMaterialChange(
+                    hasClone: true, isSameCloneRef: false, isSameOriginalRef: true, sharedIsOwnClone: false));
+
+            // Unity renderer.material duplication of our clone syncs properties in-place without re-cloning.
+            Assert.Equal(
+                CloakSpriteRendererTint.SpriteMaterialAction.SyncOwnInstance,
+                CloakSpriteRendererTint.ClassifyMaterialChange(
+                    hasClone: true, isSameCloneRef: false, isSameOriginalRef: false, sharedIsOwnClone: true));
+
+            // Swapping to a genuinely different source material updates the existing clone in-place.
+            Assert.Equal(
+                CloakSpriteRendererTint.SpriteMaterialAction.UpdateCloneFromNewSource,
+                CloakSpriteRendererTint.ClassifyMaterialChange(
+                    hasClone: true, isSameCloneRef: false, isSameOriginalRef: false, sharedIsOwnClone: false));
         }
 
         [Fact]

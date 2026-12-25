@@ -14,6 +14,46 @@ namespace HornetCloakColor.Client
     [DisallowMultipleComponent]
     internal sealed class CloakSpriteRendererTint : MonoBehaviour
     {
+        internal const string CloneSuffix = " (CloakSpriteRecolor)";
+
+        internal enum SpriteMaterialAction : byte
+        {
+            ReuseClone = 0,
+            SyncOwnInstance,
+            UpdateCloneFromNewSource,
+            CreateClone,
+        }
+
+        internal static bool IsCloakCloneName(string? materialName) =>
+            !string.IsNullOrEmpty(materialName)
+            && materialName!.IndexOf(CloneSuffix, StringComparison.Ordinal) >= 0;
+
+        internal static string FormatCloneName(string? sourceName)
+        {
+            var baseName = sourceName ?? string.Empty;
+            var idx = baseName.IndexOf(CloneSuffix, StringComparison.Ordinal);
+            if (idx >= 0)
+                baseName = baseName.Substring(0, idx);
+            return baseName + CloneSuffix;
+        }
+
+        internal static SpriteMaterialAction ClassifyMaterialChange(
+            bool hasClone,
+            bool isSameCloneRef,
+            bool isSameOriginalRef,
+            bool sharedIsOwnClone)
+        {
+            if (hasClone && isSameCloneRef)
+                return SpriteMaterialAction.ReuseClone;
+            if (hasClone && sharedIsOwnClone)
+                return SpriteMaterialAction.SyncOwnInstance;
+            if (!hasClone)
+                return SpriteMaterialAction.CreateClone;
+            return isSameOriginalRef
+                ? SpriteMaterialAction.ReuseClone
+                : SpriteMaterialAction.UpdateCloneFromNewSource;
+        }
+
         private static readonly HashSet<CloakSpriteRendererTint> Instances = new();
         private static CloakAppearance _appearance = new(CloakColor.Default, 1f);
 
@@ -169,34 +209,59 @@ namespace HornetCloakColor.Client
             var shader = CloakShaderManager.Shader;
             if (shader == null) return;
 
-            var sourceMat = ReferenceEquals(shared, _clonedMaterial) && _originalMaterial != null
-                ? _originalMaterial
-                : shared;
-            var sourceChanged = !ReferenceEquals(sourceMat, _originalMaterial);
-            _originalMaterial = sourceMat;
+            var hasClone = _clonedMaterial != null;
+            var isSameCloneRef = ReferenceEquals(shared, _clonedMaterial);
+            var isSameOriginalRef = _originalMaterial != null && ReferenceEquals(shared, _originalMaterial);
+            var sharedIsOwnClone = !isSameCloneRef
+                && (shared.shader == shader || IsCloakCloneName(shared.name));
 
-            if (_clonedMaterial == null || sourceChanged)
+            var action = ClassifyMaterialChange(hasClone, isSameCloneRef, isSameOriginalRef, sharedIsOwnClone);
+            switch (action)
             {
-                if (_clonedMaterial != null)
-                    Destroy(_clonedMaterial);
-                _clonedMaterial = new Material(sourceMat)
-                {
-                    name = $"{sourceMat.name} (CloakSpriteRecolor)",
-                };
+                case SpriteMaterialAction.CreateClone:
+                    _originalMaterial = shared;
+                    _clonedMaterial = new Material(shared)
+                    {
+                        name = FormatCloneName(shared.name),
+                    };
+                    if (_clonedMaterial.shader != shader)
+                        _clonedMaterial.shader = shader;
+                    break;
+
+                case SpriteMaterialAction.UpdateCloneFromNewSource:
+                    _originalMaterial = shared;
+                    if (_clonedMaterial!.shader != shader)
+                        _clonedMaterial.shader = shader;
+                    _clonedMaterial.CopyPropertiesFromMaterial(shared);
+                    _clonedMaterial.renderQueue = shared.renderQueue;
+                    _clonedMaterial.shaderKeywords = shared.shaderKeywords;
+                    _clonedMaterial.name = FormatCloneName(shared.name);
+                    break;
+
+                case SpriteMaterialAction.SyncOwnInstance:
+                    // Game code read renderer.material and Unity instantiated a copy of our clone;
+                    // preserve _originalMaterial and sync any property updates without re-cloning.
+                    if (_clonedMaterial!.shader != shader)
+                        _clonedMaterial.shader = shader;
+                    _clonedMaterial.CopyPropertiesFromMaterial(shared);
+                    break;
+
+                case SpriteMaterialAction.ReuseClone:
+                    if (_clonedMaterial!.shader != shader)
+                        _clonedMaterial.shader = shader;
+                    break;
             }
 
             var tex = sprite.texture;
-            if (_clonedMaterial.shader != shader)
-                _clonedMaterial.shader = shader;
-            if (tex != null && _clonedMaterial.mainTexture != tex)
+            if (tex != null && _clonedMaterial!.mainTexture != tex)
                 _clonedMaterial.mainTexture = tex;
 
-            CloakMaterialApplier.ApplyCloakShaderProperties(_clonedMaterial, _appearance, mask);
+            CloakMaterialApplier.ApplyCloakShaderProperties(_clonedMaterial!, _appearance, mask);
             if (!ReferenceEquals(renderer.sharedMaterial, _clonedMaterial))
                 renderer.sharedMaterial = _clonedMaterial;
 
             _lastSpriteId = spriteId;
-            _lastMaterialId = _clonedMaterial.GetInstanceID();
+            _lastMaterialId = _clonedMaterial!.GetInstanceID();
             _applied = true;
         }
 

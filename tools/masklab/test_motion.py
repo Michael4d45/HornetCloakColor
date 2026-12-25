@@ -96,8 +96,13 @@ class MotionTests(unittest.TestCase):
 
         model.build(self.profile, [src, alias, sharp], quiet)
         with np.load(self.profile) as saved:
-            self.assertEqual(int(saved["version"]), 4)
+            self.assertEqual(int(saved["version"]), 7)
             self.assertTrue(str(saved["motion_model"]))
+        # Profiles older than version 7 are rejected cleanly.
+        legacy = self.root / "legacy.npz"
+        np.savez(legacy, version=4, records="{}")
+        with self.assertRaisesRegex(ValueError, "Rebuild"):
+            model.load_model(legacy, self.a, quiet, True)
         held = model.review(self.profile, alias, quiet)
         self.assertTrue(held.held_out)
         self.assertFalse(held.motion_active)

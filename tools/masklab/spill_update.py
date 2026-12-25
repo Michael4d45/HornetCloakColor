@@ -11,7 +11,7 @@ def pack(prior, refit, target, samples, *, coverage=False):
         prior,
         refit,
         samples,
-        (4, 6, 7) if coverage else (5,),
+        (7,),
         "Incompatible previous profile or full refit.",
         "Examples must cover exactly the changed training sheets.",
     )
@@ -37,7 +37,7 @@ def pack(prior, refit, target, samples, *, coverage=False):
                 data["coverage_" + key] = rows
         else:
             data["spill_" + key] = rows[:, [0, 1, 2, 3, -1]]
-    data["version"] = 7 if coverage else 6
+    data["version"] = 7
     ink_update.save_npz(target, **data)
 
 

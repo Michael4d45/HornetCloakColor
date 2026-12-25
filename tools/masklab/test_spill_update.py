@@ -53,20 +53,20 @@ class SpillTests(unittest.TestCase):
         keys = (key, "other")
         with tempfile.TemporaryDirectory() as folder:
             old, new, target = (Path(folder) / name for name in ("old.npz", "new.npz", "guard.npz"))
-            for version, path in [(5, old), (4, new)]:
+            for tag, path in [(5, old), (4, new)]:
                 data = {}
                 for i, k in enumerate(keys):
                     for prefix in ("", "edges_", "motion_"):
-                        data[prefix + k] = np.array([version + 10 * i])
+                        data[prefix + k] = np.array([tag + 10 * i])
                     data["regions_" + k] = np.array([i])
-                    if version == 5:
+                    if tag == 5:
                         data["prior_" + k] = data["prior_edges_" + k] = np.array([3 + 10 * i])
                         data["ink_" + k] = np.full((1, 23), i, np.uint8)
                 np.savez(
                     path,
-                    version=version,
+                    version=7,
                     holdout="same",
-                    records=json.dumps(dict.fromkeys(keys, version)),
+                    records=json.dumps(dict.fromkeys(keys, tag)),
                     **data,
                 )
             rows = {k: np.full((1, 23), i, np.uint8) for i, k in enumerate(keys)}

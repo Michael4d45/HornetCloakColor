@@ -84,7 +84,7 @@ def load_pack_pair(prior, refit, samples, prior_versions, incompatible_msg, mism
     with np.load(prior, allow_pickle=False) as old, np.load(refit, allow_pickle=False) as new:
         if (
             int(old["version"]) not in prior_versions
-            or int(new["version"]) != 4
+            or int(new["version"]) != 7
             or old["holdout"] != new["holdout"]
         ):
             raise ValueError(incompatible_msg)
@@ -102,8 +102,8 @@ def pack(prior, refit, target, samples):
         prior,
         refit,
         samples,
-        (4,),
-        "An ink update requires two compatible version 4 profiles.",
+        (7,),
+        "An ink update requires two compatible version 7 profiles.",
         "The ink examples must cover exactly the changed training sheets.",
     )
     if not np.array_equal(old["motion_model"], data["motion_model"]):
@@ -119,5 +119,5 @@ def pack(prior, refit, target, samples):
         data["prior_" + key] = old[key]
     for key, rows in samples.items():
         data["ink_" + key] = rows
-    data["version"] = 5
+    data["version"] = 7
     save_npz(target, **data)

@@ -4,12 +4,6 @@ using HornetCloakColor.Shared;
 
 namespace HornetCloakColor.Protocol
 {
-    public enum CloakApplyIntent : byte
-    {
-        RestoreVanilla = 0,
-        ApplyCloakShader,
-    }
-
     /// <summary>
     /// Pure per-owner pool mapping <c>(sourceMaterial, maskKey)</c> to a reusable cloned material so
     /// tk2d animation atlas swaps reuse existing clones instead of leaking native materials.
@@ -47,13 +41,6 @@ namespace HornetCloakColor.Protocol
         private readonly Dictionary<TMat, TMat> _sourceByClone = new(ReferenceComparer.Instance);
 
         public int Count => _clonesByKey.Count;
-
-        public static CloakApplyIntent DecideIntent(CloakColor color, bool hasCloakShader, bool hasMask)
-        {
-            return !color.Equals(CloakColor.Default) && hasCloakShader && hasMask
-                ? CloakApplyIntent.ApplyCloakShader
-                : CloakApplyIntent.RestoreVanilla;
-        }
 
         public bool TryGetSourceMaterial(TMat material, out TMat source) =>
             _sourceByClone.TryGetValue(material, out source!);

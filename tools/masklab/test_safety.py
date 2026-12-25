@@ -156,20 +156,62 @@ class SafetyTests(unittest.TestCase):
             self.assertTrue(audit()["new_flags"])
             self.assertFalse(audit()["new_flags"])
 
-    def test_retrain_custom_profile_without_stock_artwork_skips_benchmark_and_audits(self):
-        def build(path, *_):
-            path.parent.mkdir(parents=True)
-            path.write_bytes(b"retrained")
-            return {"key": True}
+    def test_retrain_without_stock_artwork_requires_benchmark_for_benchmarked_profiles_only(self):
+        def build_npz(tag):
+            def _build(path, *_):
+                path.parent.mkdir(parents=True)
+                np.savez(path, version=7, records="{}", tag=tag)
+                return {"key": True}
+
+            return _build
+
+        # 1. Existing benchmarked live profile MUST NOT bypass the benchmark when stock sheets are missing.
+        benchmarked = self.root / "benchmarked.npz"
+        np.savez(benchmarked, version=7, records="{}", tag="live")
+        live_before = benchmarked.read_bytes()
+        with (
+            patch.object(safety, "build", side_effect=build_npz("cand")),
+            patch.object(safety, "training_paths", return_value=[self.source]),
+            patch.object(safety, "audit", return_value={"worse_sprites": 0, "new_flags": []}),
+            self.assertRaises((FileNotFoundError, ValueError)),
+        ):
+            safety.train(
+                benchmarked,
+                [self.source],
+                lambda _: None,
+                work=self.root,
+                sheets=self.root,
+                index=self.index,
+            )
+        self.assertEqual(benchmarked.read_bytes(), live_before)
+
+        # 2. Custom profile created without stock sheets records unbenchmarked=True and can be retrained
+        # without stock sheets while still running full sprite/animation audits.
+        custom = self.root / "custom_skin.npz"
+        with (
+            patch.object(safety, "build", side_effect=build_npz("v1")),
+            patch.object(safety.bench, "run") as bench_run,
+        ):
+            safety.train(
+                custom,
+                [self.source],
+                lambda _: None,
+                work=self.root,
+                sheets=self.root,
+                index=self.index,
+            )
+            bench_run.assert_not_called()
+        with np.load(custom, allow_pickle=False) as saved:
+            self.assertTrue(bool(saved["unbenchmarked"]))
 
         with (
-            patch.object(safety, "build", side_effect=build),
+            patch.object(safety, "build", side_effect=build_npz("v2")),
             patch.object(safety, "training_paths", return_value=[self.source]),
             patch.object(safety.bench, "run") as bench_run,
             patch.object(safety, "audit", return_value={"worse_sprites": 0, "new_flags": []}) as audit,
         ):
             safety.train(
-                self.profile,
+                custom,
                 [self.source],
                 lambda _: None,
                 work=self.root,
@@ -178,9 +220,9 @@ class SafetyTests(unittest.TestCase):
             )
             bench_run.assert_not_called()
             audit.assert_called_once()
-        report = next(self.root.rglob("checks.json"))
-        self.assertIn("benchmark_skipped", json.loads(report.read_text()))
-        self.assertEqual(self.profile.read_bytes(), b"retrained")
+        with np.load(custom, allow_pickle=False) as saved:
+            self.assertEqual(str(saved["tag"]), "v2")
+            self.assertTrue(bool(saved["unbenchmarked"]))
 
     def test_audit_resolves_symlinked_and_relative_paths(self):
         link = self.root / "alias_dir"
