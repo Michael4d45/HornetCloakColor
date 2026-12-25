@@ -15,8 +15,8 @@ namespace HornetCloakColor.Client
 
         public static void SweepAllowlistedLoadedTexturesForMissingMaskDumps()
         {
-            var hasAllowEntries = (CloakDebugConfig.MissingMaskDumpAllowlist?.Count ?? 0) > 0
-                                  || (CloakDebugConfig.MissingMaskDumpAllowlistPrefixes?.Count ?? 0) > 0;
+            var hasAllowEntries = CloakDebugConfig.MissingMaskDumpAllowlist.Count > 0
+                                  || CloakDebugConfig.MissingMaskDumpAllowlistPrefixes.Count > 0;
             if (!hasAllowEntries || string.IsNullOrEmpty(MaskResolver.PluginDir) || !CloakDebugConfig.DumpDiscoveredTextures)
                 return;
 
@@ -30,7 +30,7 @@ namespace HornetCloakColor.Client
                     continue;
 
                 var stem = CloakDiskNames.SanitizeFileStem(tex.name);
-                if (stem.Length == 0 || !CloakDebugConfig.ShouldAutoDumpMissingMask(tex.name))
+                if (!CloakDebugConfig.ShouldAutoDumpMissingMask(tex.name))
                     continue;
 
                 matched++;

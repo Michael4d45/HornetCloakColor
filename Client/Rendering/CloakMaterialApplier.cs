@@ -103,19 +103,17 @@ namespace HornetCloakColor.Client
                 }
             }
 
-            var intent = CloakMaterialPool<Material>.DecideIntent(appearance.Color, shader != null, mask != null);
-            if (intent == CloakApplyIntent.RestoreVanilla)
+            if (mask == null)
                 return Bind(renderer, current, source);
 
             var key = MaskCache.GetStableMaskPoolKey(mask);
             var clone = pool.GetOrCreateClone(source, key, CreateCloakMaterialClone, IsMaterialAlive);
-            var targetShader = shader;
-            if (targetShader != null && clone.shader != targetShader)
-                clone.shader = targetShader;
-            if (texture != null && clone.mainTexture != texture)
-                clone.mainTexture = texture;
+            if (clone.shader != shader!)
+                clone.shader = shader!;
+            if (clone.mainTexture != texture!)
+                clone.mainTexture = texture!;
 
-            ApplyCloakShaderProperties(clone, appearance, mask!);
+            ApplyCloakShaderProperties(clone, appearance, mask);
 
             return Bind(renderer, current, clone);
         }
@@ -149,14 +147,6 @@ namespace HornetCloakColor.Client
         {
             // Keep sprite.vertex color as authored (attack flashes, tk2d animation). The fragment
             // shader multiplies by IN.color; stomping to white broke dash/hit presentation.
-
-            if (appearance.IsVanilla)
-            {
-                mat.SetFloat(CloakShaderManager.StrengthId, 0f);
-                mat.SetTexture(CloakShaderManager.CloakMaskTexId, mask);
-                return;
-            }
-
             appearance.Color.ToHSV(out var h, out var s, out var v);
             mat.SetFloat(CloakShaderManager.TargetHueId, h);
             mat.SetFloat(CloakShaderManager.TargetSatId, ColorMath.ComputeShaderTargetSat(s, appearance.Saturation));

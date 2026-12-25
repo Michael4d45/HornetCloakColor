@@ -25,8 +25,6 @@ namespace HornetCloakColor.SSMP.Client
         private static bool _applied;
         private static bool _tintedLocalUsername;
 
-        internal static bool IsActive => _applied;
-
         internal static void Apply(ICloakRuntimeHost host, ClientAddon addon)
         {
             if (_applied) return;

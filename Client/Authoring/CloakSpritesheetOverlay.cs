@@ -201,7 +201,7 @@ namespace HornetCloakColor.Client
                 if (!IsRendererVisibleNow(meshRenderer) || !meshRenderer!.isVisible)
                     continue;
 
-                if (IsUnder(meshRenderer.transform, heroRoot))
+                if (heroRoot != null && meshRenderer.transform.IsChildOf(heroRoot))
                     continue;
 
                 if ((meshRenderer.bounds.center - anchor.Value).sqrMagnitude > radiusSqr)
@@ -216,7 +216,7 @@ namespace HornetCloakColor.Client
                 if (!IsRendererVisibleNow(spriteRenderer) || !spriteRenderer.isVisible)
                     continue;
 
-                if (IsUnder(spriteRenderer.transform, heroRoot))
+                if (heroRoot != null && spriteRenderer.transform.IsChildOf(heroRoot))
                     continue;
 
                 if ((spriteRenderer.bounds.center - anchor.Value).sqrMagnitude > radiusSqr)
@@ -273,19 +273,5 @@ namespace HornetCloakColor.Client
 
         private static bool IsRendererVisibleNow(Renderer? renderer) =>
             renderer != null && renderer.enabled && renderer.gameObject.activeInHierarchy;
-
-        private static bool IsUnder(Transform t, Transform? root)
-        {
-            if (root == null)
-                return false;
-
-            for (var p = t; p != null; p = p.parent)
-            {
-                if (p == root)
-                    return true;
-            }
-
-            return false;
-        }
     }
 }

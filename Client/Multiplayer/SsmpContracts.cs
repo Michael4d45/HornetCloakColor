@@ -24,7 +24,6 @@ namespace HornetCloakColor.Client
         void ClearRemoteMapColors();
 
         Component? FindUsernameTmpUnder(GameObject root);
-        Component? FindUsernameTmpOn(GameObject usernameObject);
         void SetUsernameTmpColor(Component tmp, Color color);
 
         Color? InvokeLocalUsernameInterop(in UsernameTintContext ctx);
@@ -43,7 +42,6 @@ namespace HornetCloakColor.Client
         void Initialize(ICloakRuntimeHost host);
         void SyncLocalCosmetics(CloakNetAppearance cloak, bool usernameEnabled, CloakColor usernameColor);
         void RefreshLocalUsernameVisual();
-        CloakColor GetRemoteMapColorOrDefault(ushort playerId);
         CloakColor? GetRemoteUsernameTintOrNull(ushort playerId);
     }
 }

@@ -50,25 +50,24 @@ namespace HornetCloakColor.SSMP.Server
             if (sanitizedFlags == CosmeticsFlags.None)
                 return;
 
+            var outgoing = new PlayerCosmeticsDeltaPacket
+            {
+                ProtocolVersion = PlayerCosmeticsDeltaPacket.CurrentProtocolVersion,
+                PlayerId = senderId,
+                Revision = authoritativeDelta.Revision,
+                Flags = sanitizedFlags,
+                Cloak = authoritativeDelta.Cloak,
+                HasCustomUsernameTint = authoritativeDelta.HasCustomUsernameTint,
+                UsernameColor = authoritativeDelta.HasCustomUsernameTint
+                    ? authoritativeDelta.UsernameColor
+                    : HornetCloakColor.Shared.CloakColor.Default,
+            };
+
             foreach (var other in players)
             {
                 if (other.Id == senderId) continue;
 
-                TrySendCollection(
-                    PacketId.CosmeticsDelta,
-                    new PlayerCosmeticsDeltaPacket
-                    {
-                        ProtocolVersion = PlayerCosmeticsDeltaPacket.CurrentProtocolVersion,
-                        PlayerId = senderId,
-                        Revision = authoritativeDelta.Revision,
-                        Flags = sanitizedFlags,
-                        Cloak = authoritativeDelta.Cloak,
-                        HasCustomUsernameTint = authoritativeDelta.HasCustomUsernameTint,
-                        UsernameColor = authoritativeDelta.HasCustomUsernameTint
-                            ? authoritativeDelta.UsernameColor
-                            : HornetCloakColor.Shared.CloakColor.Default,
-                    },
-                    other.Id);
+                TrySendCollection(PacketId.CosmeticsDelta, outgoing, other.Id);
             }
         }
 

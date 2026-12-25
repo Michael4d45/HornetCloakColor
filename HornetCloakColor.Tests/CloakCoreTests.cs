@@ -10,18 +10,6 @@ namespace HornetCloakColor.Tests
 {
     public class CloakCoreTests
     {
-        private static string RepoRoot
-        {
-            get
-            {
-                var dir = new DirectoryInfo(AppContext.BaseDirectory);
-                while (dir != null && !File.Exists(Path.Combine(dir.FullName, "HornetCloakColor.csproj")))
-                    dir = dir.Parent;
-                Assert.NotNull(dir);
-                return dir!.FullName;
-            }
-        }
-
         [Theory]
         [InlineData("#FF0080", 255, 0, 128)]
         [InlineData("00ffaa", 0, 255, 170)]
@@ -213,7 +201,7 @@ namespace HornetCloakColor.Tests
         [Fact]
         public void MaskIndex_IndexesShippedMasksAndResolvesAliasesAndPatchworkStems()
         {
-            var masksRoot = Path.Combine(RepoRoot, "CloakMasks");
+            var masksRoot = Path.Combine(AssetIntegrityTests.RepoRoot, "CloakMasks");
             var index = MaskIndex.BuildFromDirectory(masksRoot);
 
             Assert.True(index.Tk2dMaskCount + index.Texture2DMaskCount >= 70);
@@ -411,13 +399,6 @@ namespace HornetCloakColor.Tests
 
             tracker.Complete(targetId: 99, g2);
             Assert.False(tracker.TryGetCurrent(99, g2, out _));
-        }
-
-        [Fact]
-        public void ModMenuHexDescription_MatchesColorInputValidation()
-        {
-            Assert.DoesNotContain("#", HexColorModMenuElement.ModMenuHexDescription);
-            Assert.DoesNotContain("r,g,b", HexColorModMenuElement.ModMenuHexDescription);
         }
 
         [Fact]

@@ -97,10 +97,8 @@ namespace HornetCloakColor.Protocol
 
             for (var i = 0; i < deadKeys.Count; i++)
             {
-                var key = deadKeys[i];
-                if (_clonesByKey.TryGetValue(key, out var clone))
+                if (_clonesByKey.Remove(deadKeys[i], out var clone))
                 {
-                    _clonesByKey.Remove(key);
                     _sourceByClone.Remove(clone);
                     if (isAlive(clone))
                         destroy(clone);

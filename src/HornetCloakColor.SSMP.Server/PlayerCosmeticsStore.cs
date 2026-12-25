@@ -99,12 +99,6 @@ namespace HornetCloakColor.SSMP.Server
             }
         }
 
-        public PlayerCosmeticsDeltaPacket ApplyDelta(ushort playerId, PlayerCosmeticsDeltaPacket incoming)
-        {
-            TryApplyDelta(playerId, incoming, out var authoritative);
-            return authoritative;
-        }
-
         public CosmeticsSnapshotPacket BuildSnapshotExcluding(ushort recipientId)
         {
             var snapshot = new CosmeticsSnapshotPacket();

@@ -82,21 +82,40 @@ namespace HornetCloakColor.Shared
                 return true;
             }
 
-            var hex = trimmed.StartsWith("#", StringComparison.Ordinal) ? trimmed.Substring(1) : trimmed;
-            if (hex.Length != 6) return false;
+            var offset = trimmed[0] == '#' ? 1 : 0;
+            if (trimmed.Length - offset != 6) return false;
 
-            try
-            {
-                var r2 = Convert.ToByte(hex.Substring(0, 2), 16);
-                var g2 = Convert.ToByte(hex.Substring(2, 2), 16);
-                var b2 = Convert.ToByte(hex.Substring(4, 2), 16);
-                color = new CloakColor(r2, g2, b2);
-                return true;
-            }
-            catch
+            if (!TryParseHexByte(trimmed, offset, out var r2)
+                || !TryParseHexByte(trimmed, offset + 2, out var g2)
+                || !TryParseHexByte(trimmed, offset + 4, out var b2))
             {
                 return false;
             }
+
+            color = new CloakColor(r2, g2, b2);
+            return true;
+        }
+
+        private static bool TryParseHexByte(string text, int offset, out byte value)
+        {
+            var hi = HexNibble(text[offset]);
+            var lo = HexNibble(text[offset + 1]);
+            if (hi < 0 || lo < 0)
+            {
+                value = 0;
+                return false;
+            }
+
+            value = (byte)((hi << 4) | lo);
+            return true;
+        }
+
+        private static int HexNibble(char c)
+        {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            return -1;
         }
 
         public override string ToString() => $"#{R:X2}{G:X2}{B:X2}";

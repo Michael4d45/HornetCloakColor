@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Condition="Exists('..\..\SilksongPath.props')" Project="..\..\SilksongPath.props" />
+  <Import Project="..\SsmpReference.props" />
 
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
@@ -34,28 +35,12 @@
     <PackageReference Include="HarmonyX" Version="2.9.0" IncludeAssets="compile" />
     <PackageReference Include="UnityEngine.Modules" Version="6000.0.50" IncludeAssets="compile" />
     <PackageReference Include="Silksong.GameLibs" Version="*-*" PrivateAssets="all" />
-
-    <Reference Include="SSMP" Condition="'$(SSMPDll)' != '' And Exists('$(SSMPDll)')">
-      <HintPath>$(SSMPDll)</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="SSMP" Condition="'$(SSMPDll)' == '' And Exists('$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll')">
-      <HintPath>$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="SSMP" Condition="'$(SSMPDll)' == '' And !Exists('$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll') And Exists('..\..\..\SSMP\bin\Release\netstandard2.1\SSMP.dll')">
-      <HintPath>..\..\..\SSMP\bin\Release\netstandard2.1\SSMP.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
   </ItemGroup>
 
   <Target Name="CheckReferences" BeforeTargets="CoreCompile">
     <Error
       Condition="!Exists('$(HornetCloakColorAssemblyPath)')"
       Text="Build HornetCloakColor first (missing '$(HornetCloakColorAssemblyPath)' for HornetCloakColor.SSMP.Client reference)." />
-    <Error
-      Condition="'$(SSMPDll)' == '' And !Exists('$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll') And !Exists('..\..\..\SSMP\bin\Release\netstandard2.1\SSMP.dll')"
-      Text="Unable to locate SSMP.dll for HornetCloakColor.SSMP.Client. Set SSMPDll in SilksongPath.props, install SSMP under BepInEx/plugins/SSMP, or build the SSMP project." />
   </Target>
 
   <Target Name="CopySatellitesNextToMain" AfterTargets="PostBuildEvent">

@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Diagnostics;
-using HornetCloakColor.Shared;
 using HornetCloakColor.SSMP.Server;
 using HornetCloakColor.SSMP.Client;
 using Xunit;

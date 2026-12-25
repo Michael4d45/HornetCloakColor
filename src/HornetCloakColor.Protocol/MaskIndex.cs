@@ -6,8 +6,8 @@ namespace HornetCloakColor.Protocol
 {
     /// <summary>
     /// Pure startup-built in-memory index of shipped/custom mask PNGs under <c>CloakMasks/</c>.
-    /// Eliminates runtime <c>File.Exists</c> probing inside hot Unity callbacks and keys tk2d atlases
-    /// natively by <c>(collection, materialStem)</c> with fallback to <c>textureName</c> so Patchwork
+    /// Eliminates runtime <c>File.Exists</c> probing inside hot Unity callbacks and resolves tk2d atlases
+    /// by <c>(collection, textureName)</c> with fallback to <c>materialStem</c> so Patchwork
     /// and Stitchwork work cleanly without special cases.
     /// </summary>
     public sealed class MaskIndex
@@ -118,11 +118,6 @@ namespace HornetCloakColor.Protocol
             return alias != collection && _collections.Contains(CloakDiskNames.CollectionFolder(alias));
         }
 
-        /// <summary>
-        /// Resolves a tk2d mask path in O(1) memory lookups (zero filesystem I/O).
-        /// Checks primary collection + materialStem first (Patchwork/Stitchwork-native), then primary +
-        /// textureStem, then compatibility alias collection (<c>Player Prefab</c> -&gt; <c>Knight</c>).
-        /// </summary>
         public bool TryResolveTk2dMaskPath(
             string? tk2dCollectionName,
             string? textureName,

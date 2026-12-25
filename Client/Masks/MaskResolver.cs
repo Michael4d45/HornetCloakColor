@@ -37,8 +37,5 @@ namespace HornetCloakColor.Client
 
         /// <summary>Eagerly builds the startup <see cref="MaskIndex"/> during plugin <c>Awake</c>.</summary>
         internal static void InitializeIndex() => _ = Index;
-
-        internal static bool MatchesTexture2DFamily(string? value) =>
-            Index.MatchesTexture2DFamily(value);
     }
 }

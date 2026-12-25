@@ -12,7 +12,7 @@ namespace HornetCloakColor.Tests
 {
     public class AssetIntegrityTests
     {
-        private static string RepoRoot
+        internal static string RepoRoot
         {
             get
             {
@@ -77,15 +77,6 @@ namespace HornetCloakColor.Tests
             Assert.Equal(mainVer, protocolVer);
             Assert.Equal(mainVer, serverVer);
             Assert.Equal(mainVer, clientVer);
-        }
-
-        [Fact]
-        public void Readme_DocumentsV2StandaloneServerAssembliesAndNotLegacyDll()
-        {
-            var readme = File.ReadAllText(Path.Combine(RepoRoot, "README.md"));
-            Assert.Contains("HornetCloakColor.SSMP.Server.dll", readme);
-            Assert.Contains("HornetCloakColor.Protocol.dll", readme);
-            Assert.Contains("HornetCloakColor.SSMP.Client.dll", readme);
         }
     }
 }

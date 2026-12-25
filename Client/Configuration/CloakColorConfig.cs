@@ -7,6 +7,59 @@ using Silksong.ModMenu.Plugin;
 
 namespace HornetCloakColor.Client
 {
+    internal static class PresetHexConfigBinding
+    {
+        /// <summary>
+        /// Wires a preset + custom-hex config pair so editing <paramref name="customHex"/> to a different
+        /// valid color automatically switches <paramref name="presetChoice"/> to <paramref name="customPreset"/>
+        /// while emitting a single <paramref name="onChanged"/> notification.
+        /// Returns a guarded notifier for any extra entries on the same config group.
+        /// </summary>
+        internal static Action Bind<TPreset>(
+            ConfigEntry<TPreset> presetChoice,
+            ConfigEntry<string> customHex,
+            TPreset customPreset,
+            Action onChanged)
+            where TPreset : struct, Enum
+        {
+            var suppress = false;
+            var lastParsed = CloakColor.TryParse(customHex.Value, out var initialCustom)
+                ? initialCustom
+                : ColorPresetCatalog.DefaultCustom;
+
+            void RaiseIfNotSuppressed()
+            {
+                if (!suppress)
+                    onChanged();
+            }
+
+            presetChoice.SettingChanged += (_, _) => RaiseIfNotSuppressed();
+            customHex.SettingChanged += (_, _) =>
+            {
+                if (CloakColor.TryParse(customHex.Value, out var parsed) && !parsed.Equals(lastParsed))
+                {
+                    lastParsed = parsed;
+                    if (!presetChoice.Value.Equals(customPreset))
+                    {
+                        suppress = true;
+                        try
+                        {
+                            presetChoice.Value = customPreset;
+                        }
+                        finally
+                        {
+                            suppress = false;
+                        }
+                    }
+                }
+
+                RaiseIfNotSuppressed();
+            };
+
+            return RaiseIfNotSuppressed;
+        }
+    }
+
     /// <summary>
     /// BepInEx configuration for the local player's cloak color.
     /// Editing <see cref="CustomHex"/> while another preset is active automatically switches
@@ -14,9 +67,6 @@ namespace HornetCloakColor.Client
     /// </summary>
     internal class CloakColorConfig
     {
-        private bool _suppressNotification;
-        private CloakColor _lastParsedCustomColor;
-
         public ConfigEntry<CloakPreset> PresetChoice { get; }
         public ConfigEntry<string> CustomHex { get; }
         /// <summary>Shader <c>_TargetSat</c> for non-grey cloak colors; scales texel saturation before hue tint.</summary>
@@ -58,39 +108,12 @@ namespace HornetCloakColor.Client
                     new ConfigurationManagerAttributes { Order = 3 },
                     (ConfigEntryFactory.MenuElementGenerator)CloakTextureSaturationModMenuElement.TryCreateElement));
 
-            _lastParsedCustomColor = CloakColor.TryParse(CustomHex.Value, out var initialCustom)
-                ? initialCustom
-                : ColorPresetCatalog.DefaultCustom;
-
-            PresetChoice.SettingChanged += (_, _) => RaiseIfNotSuppressed();
-            CustomHex.SettingChanged += (_, _) =>
-            {
-                if (CloakColor.TryParse(CustomHex.Value, out var parsed) && !parsed.Equals(_lastParsedCustomColor))
-                {
-                    _lastParsedCustomColor = parsed;
-                    if (PresetChoice.Value != CloakPreset.Custom)
-                    {
-                        _suppressNotification = true;
-                        try
-                        {
-                            PresetChoice.Value = CloakPreset.Custom;
-                        }
-                        finally
-                        {
-                            _suppressNotification = false;
-                        }
-                    }
-                }
-
-                RaiseIfNotSuppressed();
-            };
-            TextureSaturationBoost.SettingChanged += (_, _) => RaiseIfNotSuppressed();
-        }
-
-        private void RaiseIfNotSuppressed()
-        {
-            if (!_suppressNotification)
-                ColorChanged?.Invoke(EffectiveColor);
+            var raise = PresetHexConfigBinding.Bind(
+                PresetChoice,
+                CustomHex,
+                CloakPreset.Custom,
+                () => ColorChanged?.Invoke(EffectiveColor));
+            TextureSaturationBoost.SettingChanged += (_, _) => raise();
         }
 
         public CloakColor CurrentColor => ColorPresetCatalog.ResolveCloak(PresetChoice.Value, CustomHex.Value);

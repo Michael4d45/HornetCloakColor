@@ -72,7 +72,7 @@ namespace HornetCloakColor.Client
             // Check object/renderer names first: inactive animated SpriteRenderers (e.g. diving-bell grab)
             // can start with sprite == null and later swap frames natively without hitting the C# setter.
             // Component.name already returns the GameObject name.
-            if (MaskResolver.MatchesTexture2DFamily(renderer.name)) return true;
+            if (MaskResolver.Index.MatchesTexture2DFamily(renderer.name)) return true;
             var sprite = renderer.sprite;
             if (sprite == null) return false;
 
@@ -88,8 +88,8 @@ namespace HornetCloakColor.Client
             if (CloakDebugConfig.DumpDiscoveredTextures)
                 MaskCache.TryGetTexture2DMask(texture, spriteName, out _);
             var result = MaskResolver.Index.TryResolveTexture2DMaskPath(textureName, spriteName, out _)
-                || MaskResolver.MatchesTexture2DFamily(spriteName)
-                || MaskResolver.MatchesTexture2DFamily(textureName);
+                || MaskResolver.Index.MatchesTexture2DFamily(spriteName)
+                || MaskResolver.Index.MatchesTexture2DFamily(textureName);
             if (slice != null) slice[sprite.GetInstanceID()] = result;
             return result;
         }

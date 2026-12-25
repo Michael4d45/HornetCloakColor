@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Reflection;
 using HornetCloakColor.Client;
 using HornetCloakColor.Protocol;
 using HornetCloakColor.Shared;
@@ -18,7 +17,7 @@ namespace HornetCloakColor.SSMP.Client
     /// </summary>
     internal sealed class ClientAddon : global::SSMP.Api.Client.ClientAddon
     {
-        private static readonly string AddonVersion = ResolveAddonVersion();
+        private static readonly string AddonVersion = ServerAddon.ResolveAddonVersion(typeof(ClientAddon).Assembly);
 
         protected override string Name => "HornetCloakColor";
         protected override string Version => AddonVersion;
@@ -222,7 +221,7 @@ namespace HornetCloakColor.SSMP.Client
 
         private void OnCosmeticsSnapshot(CosmeticsSnapshotPacket snapshot)
         {
-            if (snapshot == null || !snapshot.IsValidVersion || snapshot.Entries == null) return;
+            if (snapshot == null || !snapshot.IsValidVersion) return;
             for (var i = 0; i < snapshot.Entries.Count; i++)
                 ApplyIncomingDelta(snapshot.Entries[i], snapshot: true);
         }
@@ -337,20 +336,6 @@ namespace HornetCloakColor.SSMP.Client
             return hero != null
                    && player.PlayerObject != null
                    && ReferenceEquals(player.PlayerObject, hero.gameObject);
-        }
-
-        private static string ResolveAddonVersion()
-        {
-            var asm = typeof(ClientAddon).Assembly;
-            var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-            if (!string.IsNullOrWhiteSpace(info))
-            {
-                var plus = info.IndexOf('+');
-                return plus > 0 ? info.Substring(0, plus) : info;
-            }
-
-            var v = asm.GetName().Version;
-            return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "0.0.0";
         }
     }
 }

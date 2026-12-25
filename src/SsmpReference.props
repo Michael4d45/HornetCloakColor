@@ -1,0 +1,22 @@
+<Project>
+  <ItemGroup>
+    <Reference Include="SSMP" Condition="'$(SSMPDll)' != '' And Exists('$(SSMPDll)')">
+      <HintPath>$(SSMPDll)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="SSMP" Condition="'$(SSMPDll)' == '' And Exists('$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll')">
+      <HintPath>$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="SSMP" Condition="'$(SSMPDll)' == '' And !Exists('$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll') And Exists('$(MSBuildThisFileDirectory)..\..\SSMP\bin\Release\netstandard2.1\SSMP.dll')">
+      <HintPath>$(MSBuildThisFileDirectory)..\..\SSMP\bin\Release\netstandard2.1\SSMP.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckSsmpReference" BeforeTargets="CoreCompile">
+    <Error
+      Condition="'$(SSMPDll)' == '' And !Exists('$(SilksongFolder)/BepInEx/plugins/SSMP/SSMP.dll') And !Exists('$(MSBuildThisFileDirectory)..\..\SSMP\bin\Release\netstandard2.1\SSMP.dll')"
+      Text="Unable to locate SSMP.dll for $(MSBuildProjectName). Set SSMPDll in SilksongPath.props, install SSMP under BepInEx/plugins/SSMP, or build the SSMP project." />
+  </Target>
+</Project>

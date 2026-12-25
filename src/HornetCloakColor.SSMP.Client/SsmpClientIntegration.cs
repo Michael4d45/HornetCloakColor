@@ -45,9 +45,6 @@ namespace HornetCloakColor.SSMP.Client
                 SsmpUsernamePatcher.RefreshLocalHeroUsername(_host, _clientAddon);
         }
 
-        public CloakColor GetRemoteMapColorOrDefault(ushort playerId) =>
-            _clientAddon?.GetRemoteMapColorOrDefault(playerId) ?? CloakColor.Default;
-
         public CloakColor? GetRemoteUsernameTintOrNull(ushort playerId) =>
             _clientAddon?.GetRemoteUsernameTintOrNull(playerId);
     }

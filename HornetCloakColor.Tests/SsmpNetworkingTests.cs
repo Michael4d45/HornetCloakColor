@@ -146,23 +146,23 @@ namespace HornetCloakColor.Tests
         public void CosmeticsSnapshotPacket_RoundTripsBulkPlayersInSinglePacket()
         {
             var store = new PlayerCosmeticsStore();
-            store.ApplyDelta(1, new PlayerCosmeticsDeltaPacket
+            Assert.True(store.TryApplyDelta(1, new PlayerCosmeticsDeltaPacket
             {
                 Flags = CosmeticsFlags.HasCloak | CosmeticsFlags.HasUsername,
                 Cloak = new CloakNetAppearance(new CloakColor(220, 56, 72), 100),
                 HasCustomUsernameTint = true,
                 UsernameColor = new CloakColor(255, 255, 0),
-            });
-            store.ApplyDelta(2, new PlayerCosmeticsDeltaPacket
+            }, out _));
+            Assert.True(store.TryApplyDelta(2, new PlayerCosmeticsDeltaPacket
             {
                 Flags = CosmeticsFlags.HasCloak,
                 Cloak = new CloakNetAppearance(new CloakColor(64, 148, 230), 150),
-            });
-            store.ApplyDelta(3, new PlayerCosmeticsDeltaPacket
+            }, out _));
+            Assert.True(store.TryApplyDelta(3, new PlayerCosmeticsDeltaPacket
             {
                 Flags = CosmeticsFlags.HasCloak,
                 Cloak = new CloakNetAppearance(new CloakColor(1, 2, 3), 80),
-            });
+            }, out _));
 
             var snapshot = store.BuildSnapshotExcluding(recipientId: 3);
             Assert.Equal(2, snapshot.Entries.Count);
@@ -346,13 +346,17 @@ namespace HornetCloakColor.Tests
         {
             var addon = new ClientAddon(new RegressionReproTests.FakeRuntimeHost());
             var store = new PlayerCosmeticsStore();
-            PlayerCosmeticsDeltaPacket Update(byte red) => store.ApplyDelta(7, new PlayerCosmeticsDeltaPacket
+            PlayerCosmeticsDeltaPacket Update(byte red)
             {
-                Flags = CosmeticsFlags.AllKnown,
-                Cloak = new CloakNetAppearance(new CloakColor(red, 20, 30), 100),
-                HasCustomUsernameTint = true,
-                UsernameColor = new CloakColor(red, 40, 50),
-            });
+                Assert.True(store.TryApplyDelta(7, new PlayerCosmeticsDeltaPacket
+                {
+                    Flags = CosmeticsFlags.AllKnown,
+                    Cloak = new CloakNetAppearance(new CloakColor(red, 20, 30), 100),
+                    HasCustomUsernameTint = true,
+                    UsernameColor = new CloakColor(red, 40, 50),
+                }, out var delta));
+                return delta;
+            }
 
             var original = Update(10);
             addon.ApplyIncomingDelta(original);

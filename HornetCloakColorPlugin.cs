@@ -161,9 +161,6 @@ namespace HornetCloakColor
         public Component? FindUsernameTmpUnder(GameObject root) =>
             UsernameTmpCompat.FindUnderHero(root);
 
-        public Component? FindUsernameTmpOn(GameObject usernameObject) =>
-            UsernameTmpCompat.FindOnGameObject(usernameObject);
-
         public void SetUsernameTmpColor(Component tmp, Color color) =>
             UsernameTmpCompat.SetColor(tmp, color);
 

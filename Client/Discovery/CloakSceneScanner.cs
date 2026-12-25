@@ -248,23 +248,20 @@ namespace HornetCloakColor.Client
                 FindObjectsInactive.Include,
                 FindObjectsSortMode.None);
             ScannerProfile.End(ScannerProfile.Phase.FindUnity);
-            if (spriteRenderers != null)
+            var slice = CloakDebugConfig.DumpDiscoveredTextures ? null : _spriteCandidates;
+            slice?.Clear();
+            foreach (var sr in spriteRenderers)
             {
-                var slice = CloakDebugConfig.DumpDiscoveredTextures ? null : _spriteCandidates;
-                slice?.Clear();
-                foreach (var sr in spriteRenderers)
-                {
-                    ScannerProfile.Begin(ScannerProfile.Phase.WatchUnity);
-                    if (sr != null)
-                        CloakSpriteRendererTint.Watch(sr, slice);
-                    ScannerProfile.End(ScannerProfile.Phase.WatchUnity);
+                ScannerProfile.Begin(ScannerProfile.Phase.WatchUnity);
+                if (sr != null)
+                    CloakSpriteRendererTint.Watch(sr, slice);
+                ScannerProfile.End(ScannerProfile.Phase.WatchUnity);
 
-                    if (sw.Elapsed.TotalMilliseconds > SceneScanBudgetMs)
-                    {
-                        slice?.Clear();
-                        yield return null;
-                        sw.Restart();
-                    }
+                if (sw.Elapsed.TotalMilliseconds > SceneScanBudgetMs)
+                {
+                    slice?.Clear();
+                    yield return null;
+                    sw.Restart();
                 }
             }
 
@@ -273,20 +270,17 @@ namespace HornetCloakColor.Client
             ScannerProfile.Begin(ScannerProfile.Phase.FindTk2d);
             var sprites = FindObjectsByType<tk2dBaseSprite>(FindObjectsSortMode.None);
             ScannerProfile.End(ScannerProfile.Phase.FindTk2d);
-            if (sprites != null)
+            foreach (var sprite in sprites)
             {
-                foreach (var sprite in sprites)
-                {
-                    ScannerProfile.Begin(ScannerProfile.Phase.EnrollTk2d);
-                    if (sprite != null)
-                        TryEnrollEligible(sprite, source: "SceneLoad");
-                    ScannerProfile.End(ScannerProfile.Phase.EnrollTk2d);
+                ScannerProfile.Begin(ScannerProfile.Phase.EnrollTk2d);
+                if (sprite != null)
+                    TryEnrollEligible(sprite, source: "SceneLoad");
+                ScannerProfile.End(ScannerProfile.Phase.EnrollTk2d);
 
-                    if (sw.Elapsed.TotalMilliseconds > SceneScanBudgetMs)
-                    {
-                        yield return null;
-                        sw.Restart();
-                    }
+                if (sw.Elapsed.TotalMilliseconds > SceneScanBudgetMs)
+                {
+                    yield return null;
+                    sw.Restart();
                 }
             }
 

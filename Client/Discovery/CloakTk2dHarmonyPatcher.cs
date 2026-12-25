@@ -18,7 +18,6 @@ namespace HornetCloakColor.Client
     ///   <item><c>UpdateColors</c> on concrete subclasses.</item>
     ///   <item><c>SpriteRenderer.sprite</c> setter via <see cref="CloakSpriteRendererTintPatcher"/>.</item>
     /// </list>
-    /// Replaces v1's global <c>GameObject.SetActive</c>, <c>Renderer.enabled</c>, and 5 hero-damage hooks.
     /// </summary>
     internal static class CloakTk2dHarmonyPatcher
     {

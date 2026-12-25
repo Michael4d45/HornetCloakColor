@@ -235,7 +235,6 @@ namespace HornetCloakColor.Client
             maskTex.wrapMode = TextureWrapMode.Clamp;
             maskTex.filterMode = FilterMode.Bilinear;
             maskTex.name = $"CloakMask:Texture2D/{stem}";
-            RegisterStablePoolKey(path, maskTex);
             ByTexture2DMaskName[path] = maskTex;
             LastUsedScene[maskTex] = _sceneGeneration;
 

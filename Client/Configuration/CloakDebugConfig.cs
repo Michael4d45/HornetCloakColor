@@ -9,7 +9,7 @@ namespace HornetCloakColor.Client
     /// <summary>
     /// Diagnostic and mask-authoring toggles stored under <c>[Debug]</c> in standard BepInEx config
     /// (<c>BepInEx/config/hornet.cloak.color.cfg</c>). All entries set <c>Browsable = false</c> so
-    /// ModMenu stays clean for regular players. Replaces v1's <c>cloak_palette.json</c> regex parser.
+    /// ModMenu stays clean for regular players.
     /// </summary>
     internal static class CloakDebugConfig
     {

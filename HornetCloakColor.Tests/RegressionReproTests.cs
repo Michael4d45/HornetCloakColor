@@ -72,13 +72,13 @@ namespace HornetCloakColor.Tests
                 while (!cts.IsCancellationRequested)
                 {
                     id = (ushort)((id + 1) % 32);
-                    store.ApplyDelta(id, new PlayerCosmeticsDeltaPacket
+                    Assert.True(store.TryApplyDelta(id, new PlayerCosmeticsDeltaPacket
                     {
                         Flags = CosmeticsFlags.HasCloak | CosmeticsFlags.HasUsername,
                         Cloak = new CloakNetAppearance(new CloakColor((byte)id, 100, 200), 100),
                         HasCustomUsernameTint = (id & 1) == 0,
                         UsernameColor = new CloakColor(200, (byte)id, 50),
-                    });
+                    }, out _));
                     if (id % 5 == 0)
                         store.RemovePlayer(id);
                 }
@@ -328,7 +328,6 @@ namespace HornetCloakColor.Tests
             var addon = new HornetCloakColor.SSMP.Server.ServerAddon();
             addon.Initialize(api);
 
-            var p1 = new FakeServerPlayer(1);
             var p2 = new FakeServerPlayer(2);
             api.ServerManagerImpl.AddPlayer(p2);
 
@@ -359,7 +358,6 @@ namespace HornetCloakColor.Tests
 
             Assert.Empty(api.NetServerImpl.Sender.DeliveredSnapshots);
             Assert.Empty(api.NetServerImpl.Sender.DeliveredDeltaRecipients);
-            _ = p1;
         }
 
         private sealed class HeadlessServerLoadContext : AssemblyLoadContext
@@ -623,7 +621,6 @@ namespace HornetCloakColor.Tests
             public void RemoveRemoteMapColor(ushort playerId) { }
             public void ClearRemoteMapColors() { }
             public UnityEngine.Component? FindUsernameTmpUnder(UnityEngine.GameObject root) => null;
-            public UnityEngine.Component? FindUsernameTmpOn(UnityEngine.GameObject usernameObject) => null;
             public void SetUsernameTmpColor(UnityEngine.Component tmp, UnityEngine.Color color) { }
             public UnityEngine.Color? InvokeLocalUsernameInterop(in UsernameTintContext ctx) => null;
             public UnityEngine.Color? InvokeRemoteUsernameInterop(in UsernameTintContext ctx) => null;

@@ -13,9 +13,6 @@ namespace HornetCloakColor.Client
     /// </summary>
     internal class UsernameColorConfig
     {
-        private bool _suppressNotification;
-        private CloakColor _lastParsedCustomColor;
-
         public ConfigEntry<UsernamePreset> PresetChoice { get; }
         public ConfigEntry<string> CustomHex { get; }
 
@@ -42,38 +39,11 @@ namespace HornetCloakColor.Client
                     new ConfigurationManagerAttributes { Order = 5 },
                     (ConfigEntryFactory.MenuElementGenerator)HexColorModMenuElement.TryCreateElement));
 
-            _lastParsedCustomColor = CloakColor.TryParse(CustomHex.Value, out var initialCustom)
-                ? initialCustom
-                : ColorPresetCatalog.DefaultCustom;
-
-            PresetChoice.SettingChanged += (_, _) => RaiseIfNotSuppressed();
-            CustomHex.SettingChanged += (_, _) =>
-            {
-                if (CloakColor.TryParse(CustomHex.Value, out var parsed) && !parsed.Equals(_lastParsedCustomColor))
-                {
-                    _lastParsedCustomColor = parsed;
-                    if (PresetChoice.Value != UsernamePreset.Custom)
-                    {
-                        _suppressNotification = true;
-                        try
-                        {
-                            PresetChoice.Value = UsernamePreset.Custom;
-                        }
-                        finally
-                        {
-                            _suppressNotification = false;
-                        }
-                    }
-                }
-
-                RaiseIfNotSuppressed();
-            };
-        }
-
-        private void RaiseIfNotSuppressed()
-        {
-            if (!_suppressNotification)
-                UsernameTintChanged?.Invoke();
+            PresetHexConfigBinding.Bind(
+                PresetChoice,
+                CustomHex,
+                UsernamePreset.Custom,
+                () => UsernameTintChanged?.Invoke());
         }
 
         internal bool IsDisabled => PresetChoice.Value == UsernamePreset.Disabled;

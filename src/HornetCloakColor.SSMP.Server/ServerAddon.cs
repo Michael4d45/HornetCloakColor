@@ -11,7 +11,7 @@ namespace HornetCloakColor.SSMP.Server
     /// </summary>
     public class ServerAddon : global::SSMP.Api.Server.ServerAddon
     {
-        private static readonly string AddonVersion = ResolveAddonVersion();
+        private static readonly string AddonVersion = ResolveAddonVersion(typeof(ServerAddon).Assembly);
 
         protected override string Name => "HornetCloakColor";
         protected override string Version => AddonVersion;
@@ -23,8 +23,8 @@ namespace HornetCloakColor.SSMP.Server
         private readonly bool _customUsernameColorsOverrideTeamColors =
             ServerUsernameRulesStore.LoadCustomUsernameColorsOverrideTeamColors();
 
-        private IServerApi? _api;
-        private ServerCosmeticsSender? _sender;
+        private IServerApi _api = null!;
+        private ServerCosmeticsSender _sender = null!;
 
         public override void Initialize(IServerApi serverApi)
         {
@@ -60,12 +60,9 @@ namespace HornetCloakColor.SSMP.Server
 
         private void PushJoinStateTo(IServerPlayer player, string reason)
         {
-            var sender = _sender;
-            if (sender == null) return;
-
-            sender.SendRulesTo(player.Id, _customUsernameColorsOverrideTeamColors);
+            _sender.SendRulesTo(player.Id, _customUsernameColorsOverrideTeamColors);
             var snapshot = _store.BuildSnapshotExcluding(player.Id);
-            sender.SendSnapshotTo(player.Id, snapshot);
+            _sender.SendSnapshotTo(player.Id, snapshot);
 
             Logger.Info($"HornetCloakColor v2: join snapshot ({reason}) -> player {player.Id} ({snapshot.Entries.Count} entries).");
         }
@@ -87,12 +84,6 @@ namespace HornetCloakColor.SSMP.Server
             if (data == null || !data.IsValidVersion)
                 return;
 
-            if ((data.Flags & CosmeticsFlags.AllKnown) == CosmeticsFlags.None)
-                return;
-
-            if (_api == null || _sender == null)
-                return;
-
             // Atomically validate connected membership, drop stale client sequences, and assign authoritative server revision.
             if (!_store.TryApplyDelta(
                     senderId,
@@ -106,9 +97,8 @@ namespace HornetCloakColor.SSMP.Server
             _sender.BroadcastDeltaToOthers(senderId, authoritative, _api.ServerManager.Players);
         }
 
-        private static string ResolveAddonVersion()
+        internal static string ResolveAddonVersion(Assembly asm)
         {
-            var asm = typeof(ServerAddon).Assembly;
             var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (!string.IsNullOrWhiteSpace(info))
             {

@@ -28,8 +28,7 @@ namespace HornetCloakColor.Client
     ///         <i>after</i> tk2d's animator and the NestedFadeGroup, otherwise we'd be
     ///         clobbered before the frame is rendered.</item>
     ///   <item><see cref="CloakSceneScanner"/> skips any renderer named "Compass Icon" so
-    ///         the underlying shader is left untouched (its avoid-color list contains the
-    ///         mask palette, so it would correctly produce no tint) and <see cref="tk2dSprite.color"/>
+    ///         the underlying shader is left untouched and <see cref="tk2dSprite.color"/>
     ///         isn't reset to white every scan (which used to fight NestedFadeGroup).</item>
     /// </list>
     ///
@@ -145,12 +144,18 @@ namespace HornetCloakColor.Client
             //    no-op — that path is handled below via tk2dSprite.color.
             if (_renderers.Count > 0)
             {
-                _block ??= new MaterialPropertyBlock();
+                var targetColor = new Color(tint.r, tint.g, tint.b, 1f);
                 foreach (var r in _renderers)
                 {
                     if (r == null) continue;
+                    var sharedMat = r.sharedMaterial;
+                    if (sharedMat == null || !sharedMat.HasProperty(ColorPropertyId))
+                        continue;
+                    _block ??= new MaterialPropertyBlock();
                     r.GetPropertyBlock(_block);
-                    _block.SetColor(ColorPropertyId, new Color(tint.r, tint.g, tint.b, 1f));
+                    if (_block.GetColor(ColorPropertyId) == targetColor)
+                        continue;
+                    _block.SetColor(ColorPropertyId, targetColor);
                     r.SetPropertyBlock(_block);
                 }
             }
@@ -199,7 +204,7 @@ namespace HornetCloakColor.Client
                     ? r.sharedMaterial.shader.name
                     : "<null>";
                 sb.Append("  Renderer[").Append(i).Append("] type=").Append(r.GetType().Name)
-                  .Append(" path=").Append(GetPath(r.transform))
+                  .Append(" path=").Append(CloakSceneScanner.FormatTransformPath(r.transform))
                   .Append(" shader=").Append(shaderName)
                   .AppendLine();
             }
@@ -207,30 +212,18 @@ namespace HornetCloakColor.Client
             {
                 var sprite = _sprites[j];
                 if (sprite == null) continue;
-                sb.Append("  Sprite[").Append(j).Append("] path=").Append(GetPath(sprite.transform))
+                sb.Append("  Sprite[").Append(j).Append("] path=").Append(CloakSceneScanner.FormatTransformPath(sprite.transform))
                   .AppendLine();
             }
             for (var k = 0; k < _images.Count; k++)
             {
                 var img = _images[k];
                 if (img == null) continue;
-                sb.Append("  Image[").Append(k).Append("] path=").Append(GetPath(img.transform))
+                sb.Append("  Image[").Append(k).Append("] path=").Append(CloakSceneScanner.FormatTransformPath(img.transform))
                   .AppendLine();
             }
 
             Log.Info(sb.ToString());
-        }
-
-        private static string GetPath(Transform t)
-        {
-            var sb = new StringBuilder(t.name);
-            var parent = t.parent;
-            while (parent != null)
-            {
-                sb.Insert(0, parent.name + "/");
-                parent = parent.parent;
-            }
-            return sb.ToString();
         }
 
         private void OnDisable()

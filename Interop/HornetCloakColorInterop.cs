@@ -41,6 +41,8 @@ namespace HornetCloakColor.Interop
         private static readonly object Gate = new();
         private static readonly List<ModifierEntry<Func<CloakColor, CloakColor>>> CloakModifiers = new();
         private static readonly List<ModifierEntry<Func<UsernameTintContext, Color?>>> UsernameModifiers = new();
+        private static volatile Func<CloakColor, CloakColor>[] _cloakSnapshot = Array.Empty<Func<CloakColor, CloakColor>>();
+        private static volatile Func<UsernameTintContext, Color?>[] _usernameSnapshot = Array.Empty<Func<UsernameTintContext, Color?>>();
         private static long _nextOrder;
 
         /// <summary>
@@ -64,51 +66,64 @@ namespace HornetCloakColor.Interop
         /// (higher priority runs later and can override lower-priority modifiers).
         /// Dispose the returned handle to unregister.
         /// </summary>
-        public static IDisposable RegisterCloakModifier(int priority, Func<CloakColor, CloakColor> modifier)
-        {
-            if (modifier == null) throw new ArgumentNullException(nameof(modifier));
-
-            ModifierEntry<Func<CloakColor, CloakColor>> entry;
-            lock (Gate)
-            {
-                entry = new ModifierEntry<Func<CloakColor, CloakColor>>(priority, ++_nextOrder, modifier);
-                CloakModifiers.Add(entry);
-                CloakModifiers.Sort((a, b) =>
-                {
-                    var cmp = a.Priority.CompareTo(b.Priority);
-                    return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
-                });
-            }
-
-            return new Subscription(() =>
-            {
-                lock (Gate) CloakModifiers.Remove(entry);
-            });
-        }
+        public static IDisposable RegisterCloakModifier(int priority, Func<CloakColor, CloakColor> modifier) =>
+            RegisterModifier(
+                CloakModifiers,
+                priority,
+                modifier,
+                descendingPriority: false,
+                s => _cloakSnapshot = s);
 
         /// <summary>
         /// Registers a username tint resolver evaluated in descending <paramref name="priority"/> order
         /// (first non-null result wins). Applies to both local and remote contexts (inspect <see cref="UsernameTintContext.IsLocalPlayer"/>).
         /// </summary>
-        public static IDisposable RegisterUsernameModifier(int priority, Func<UsernameTintContext, Color?> resolver)
-        {
-            if (resolver == null) throw new ArgumentNullException(nameof(resolver));
+        public static IDisposable RegisterUsernameModifier(int priority, Func<UsernameTintContext, Color?> resolver) =>
+            RegisterModifier(
+                UsernameModifiers,
+                priority,
+                resolver,
+                descendingPriority: true,
+                s => _usernameSnapshot = s);
 
-            ModifierEntry<Func<UsernameTintContext, Color?>> entry;
+        private static IDisposable RegisterModifier<TDelegate>(
+            List<ModifierEntry<TDelegate>> list,
+            int priority,
+            TDelegate callback,
+            bool descendingPriority,
+            Action<TDelegate[]> setSnapshot)
+        {
+            if (callback == null) throw new ArgumentNullException(nameof(callback));
+
+            static TDelegate[] BuildSnapshot(List<ModifierEntry<TDelegate>> entries)
+            {
+                if (entries.Count == 0) return Array.Empty<TDelegate>();
+                var arr = new TDelegate[entries.Count];
+                for (var i = 0; i < entries.Count; i++)
+                    arr[i] = entries[i].Callback;
+                return arr;
+            }
+
+            ModifierEntry<TDelegate> entry;
             lock (Gate)
             {
-                entry = new ModifierEntry<Func<UsernameTintContext, Color?>>(priority, ++_nextOrder, resolver);
-                UsernameModifiers.Add(entry);
-                UsernameModifiers.Sort((a, b) =>
+                entry = new ModifierEntry<TDelegate>(priority, ++_nextOrder, callback);
+                list.Add(entry);
+                list.Sort((a, b) =>
                 {
-                    var cmp = b.Priority.CompareTo(a.Priority);
+                    var cmp = descendingPriority ? b.Priority.CompareTo(a.Priority) : a.Priority.CompareTo(b.Priority);
                     return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
                 });
+                setSnapshot(BuildSnapshot(list));
             }
 
             return new Subscription(() =>
             {
-                lock (Gate) UsernameModifiers.Remove(entry);
+                lock (Gate)
+                {
+                    if (list.Remove(entry))
+                        setSnapshot(BuildSnapshot(list));
+                }
             });
         }
 
@@ -121,30 +136,16 @@ namespace HornetCloakColor.Interop
         public static CloakColor ApplyCloakColorModifiers(CloakColor color)
         {
             var c = color;
-
-            Func<CloakColor, CloakColor>[]? snapshot = null;
-            lock (Gate)
+            var snapshot = _cloakSnapshot;
+            for (var i = 0; i < snapshot.Length; i++)
             {
-                if (CloakModifiers.Count > 0)
+                try
                 {
-                    snapshot = new Func<CloakColor, CloakColor>[CloakModifiers.Count];
-                    for (var i = 0; i < CloakModifiers.Count; i++)
-                        snapshot[i] = CloakModifiers[i].Callback;
+                    c = snapshot[i](c);
                 }
-            }
-
-            if (snapshot != null)
-            {
-                for (var i = 0; i < snapshot.Length; i++)
+                catch (Exception ex)
                 {
-                    try
-                    {
-                        c = snapshot[i](c);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Warn($"HornetCloakColorInterop: cloak modifier threw ({ex.GetType().Name}: {ex.Message}).");
-                    }
+                    Log.Warn($"HornetCloakColorInterop: cloak modifier threw ({ex.GetType().Name}: {ex.Message}).");
                 }
             }
 
@@ -177,30 +178,17 @@ namespace HornetCloakColor.Interop
             Func<UsernameTintContext, Color?>? legacyChain,
             in UsernameTintContext ctx)
         {
-            Func<UsernameTintContext, Color?>[]? snapshot = null;
-            lock (Gate)
+            var snapshot = _usernameSnapshot;
+            for (var i = 0; i < snapshot.Length; i++)
             {
-                if (UsernameModifiers.Count > 0)
+                try
                 {
-                    snapshot = new Func<UsernameTintContext, Color?>[UsernameModifiers.Count];
-                    for (var i = 0; i < UsernameModifiers.Count; i++)
-                        snapshot[i] = UsernameModifiers[i].Callback;
+                    var r = snapshot[i](ctx);
+                    if (r.HasValue) return r;
                 }
-            }
-
-            if (snapshot != null)
-            {
-                for (var i = 0; i < snapshot.Length; i++)
+                catch (Exception ex)
                 {
-                    try
-                    {
-                        var r = snapshot[i](ctx);
-                        if (r.HasValue) return r;
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Warn($"HornetCloakColorInterop: username modifier threw ({ex.GetType().Name}: {ex.Message}).");
-                    }
+                    Log.Warn($"HornetCloakColorInterop: username modifier threw ({ex.GetType().Name}: {ex.Message}).");
                 }
             }
 

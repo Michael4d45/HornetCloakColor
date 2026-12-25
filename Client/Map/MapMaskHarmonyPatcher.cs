@@ -18,6 +18,8 @@ namespace HornetCloakColor.Client
     {
         private const string HarmonyId = "hornet.cloak.color.mapmask";
         private static bool _applied;
+        private static Type? _wideMapType;
+        private static FieldInfo? _wideMapCompassField;
 
         internal static void Apply()
         {
@@ -37,6 +39,8 @@ namespace HornetCloakColor.Client
             var wideMapType = AccessTools.TypeByName("InventoryWideMap");
             if (wideMapType != null)
             {
+                _wideMapType = wideMapType;
+                _wideMapCompassField = FindCompassField(wideMapType);
                 var update = AccessTools.Method(wideMapType, "UpdatePositions");
                 if (update != null)
                 {
@@ -104,7 +108,8 @@ namespace HornetCloakColor.Client
 
         private static Transform? ResolveWideMapCompassIcon(object instance)
         {
-            var compassField = FindCompassField(instance.GetType());
+            var type = instance.GetType();
+            var compassField = type == _wideMapType ? _wideMapCompassField : FindCompassField(type);
             if (compassField?.GetValue(instance) is Transform fieldTransform && fieldTransform != null)
                 return fieldTransform;
 
