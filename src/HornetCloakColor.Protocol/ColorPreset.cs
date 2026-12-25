@@ -18,6 +18,7 @@ namespace HornetCloakColor.Protocol
         Magenta,
         Obsidian,
         Ivory,
+        White,
     }
 
     public enum UsernamePreset
@@ -38,6 +39,7 @@ namespace HornetCloakColor.Protocol
         Magenta,
         Obsidian,
         Ivory,
+        White,
     }
 
     /// <summary>
@@ -63,8 +65,11 @@ namespace HornetCloakColor.Protocol
                 CloakPreset.Magenta => new(220, 80, 180),
                 CloakPreset.Obsidian => new(40, 40, 55),
                 CloakPreset.Ivory => new(240, 230, 205),
+                CloakPreset.White => HornetCloakColor.Shared.CloakColor.PureWhite,
                 CloakPreset.Custom => HornetCloakColor.Shared.CloakColor.TryParse(customHex, out var parsed)
-                    ? parsed
+                    ? (parsed.Equals(HornetCloakColor.Shared.CloakColor.Default)
+                        ? HornetCloakColor.Shared.CloakColor.PureWhite
+                        : parsed)
                     : HornetCloakColor.Shared.CloakColor.Default,
                 _ => HornetCloakColor.Shared.CloakColor.Default,
             };
@@ -77,7 +82,9 @@ namespace HornetCloakColor.Protocol
             {
                 UsernamePreset.Disabled => HornetCloakColor.Shared.CloakColor.Default,
                 UsernamePreset.MatchCloak => effectiveCloakColor,
-                UsernamePreset.Custom => ResolveCloak(CloakPreset.Custom, customHex),
+                UsernamePreset.Custom => HornetCloakColor.Shared.CloakColor.TryParse(customHex, out var parsed)
+                    ? parsed
+                    : HornetCloakColor.Shared.CloakColor.Default,
                 UsernamePreset.Default => ResolveCloak(CloakPreset.Default, customHex),
                 UsernamePreset.Crimson => ResolveCloak(CloakPreset.Crimson, customHex),
                 UsernamePreset.Scarlet => ResolveCloak(CloakPreset.Scarlet, customHex),
@@ -91,6 +98,7 @@ namespace HornetCloakColor.Protocol
                 UsernamePreset.Magenta => ResolveCloak(CloakPreset.Magenta, customHex),
                 UsernamePreset.Obsidian => ResolveCloak(CloakPreset.Obsidian, customHex),
                 UsernamePreset.Ivory => ResolveCloak(CloakPreset.Ivory, customHex),
+                UsernamePreset.White => ResolveCloak(CloakPreset.White, customHex),
                 _ => HornetCloakColor.Shared.CloakColor.Default,
             };
 

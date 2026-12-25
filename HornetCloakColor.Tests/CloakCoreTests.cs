@@ -134,6 +134,19 @@ namespace HornetCloakColor.Tests
             Assert.Equal(CloakColor.Default, ColorPresetCatalog.ResolveUsername(UsernamePreset.Disabled, "#FF0000", cloak));
             Assert.Equal(cloak, ColorPresetCatalog.ResolveUsername(UsernamePreset.MatchCloak, "#FF0000", cloak));
             Assert.Equal(new CloakColor(0x11, 0x22, 0x33), ColorPresetCatalog.ResolveUsername(UsernamePreset.Custom, "#112233", cloak));
+            // Custom #FFFFFF recolors to pure white instead of falling back to the vanilla red sentinel;
+            // Default still returns CloakColor.Default, and custom #FFFFFF usernames stay exact #FFFFFF.
+            Assert.Equal(CloakColor.Default, ColorPresetCatalog.ResolveCloak(CloakPreset.Default, "#FFFFFF"));
+            Assert.Equal(CloakColor.PureWhite, ColorPresetCatalog.ResolveCloak(CloakPreset.White, ""));
+            Assert.Equal(CloakColor.PureWhite, ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "#FFFFFF"));
+            Assert.Equal(CloakColor.PureWhite, ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "255,255,255"));
+            Assert.Equal(CloakColor.Default, ColorPresetCatalog.ResolveUsername(UsernamePreset.Custom, "#FFFFFF", cloak));
+            Assert.Equal(
+                CloakApplyIntent.ApplyCloakShader,
+                CloakMaterialPool<object>.DecideIntent(
+                    ColorPresetCatalog.ResolveCloak(CloakPreset.Custom, "#FFFFFF"),
+                    hasCloakShader: true,
+                    hasMask: true));
 
             foreach (CloakPreset p in Enum.GetValues(typeof(CloakPreset)))
             {

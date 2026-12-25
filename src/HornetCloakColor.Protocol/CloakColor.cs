@@ -18,8 +18,11 @@ namespace HornetCloakColor.Shared
             B = b;
         }
 
-        /// <summary>Default (no tint) — pure white leaves vanilla sprite colors and shaders intact.</summary>
+        /// <summary>Default (no tint) — sentinel RGB(255,255,255) leaves vanilla sprite colors and shaders intact.</summary>
         public static CloakColor Default => new(255, 255, 255);
+
+        /// <summary>Recolored white cloak (RGB 254,254,254) — visually pure white while staying distinct from the <see cref="Default"/> vanilla sentinel on the wire.</summary>
+        public static CloakColor PureWhite => new(254, 254, 254);
 
         /// <summary>
         /// Converts this RGB color to (hue, saturation, value), each in [0, 1].
