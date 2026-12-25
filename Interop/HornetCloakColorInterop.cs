@@ -225,7 +225,7 @@ namespace HornetCloakColor.Interop
 
         /// <summary>Local cloak RGB after config + modifiers.</summary>
         public static CloakColor GetLocalCloakColorAfterModifiers() =>
-            HornetCloakColorPlugin.Instance?.ColorConfig.EffectiveColor ?? CloakColor.Default;
+            HornetCloakColorPlugin.Instance?.ColorConfig?.EffectiveColor ?? CloakColor.Default;
 
         /// <summary>Last synced username tint for a remote player (white if none).</summary>
         public static CloakColor GetSyncedRemoteUsernameRgbOrDefault(ushort networkPlayerId) =>

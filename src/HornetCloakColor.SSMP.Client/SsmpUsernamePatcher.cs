@@ -4,6 +4,7 @@ using HarmonyLib;
 using HornetCloakColor.Client;
 using HornetCloakColor.Interop;
 using HornetCloakColor.Protocol;
+using HornetCloakColor.Shared;
 using SSMP.Api.Client;
 using SSMP.Game;
 using UnityEngine;
@@ -117,12 +118,43 @@ namespace HornetCloakColor.SSMP.Client
                 host.SetUsernameTmpColor(tmp, ColorPresetCatalog.GetVanillaTeamColor(0).ToUnityColor());
         }
 
+        internal enum UsernameRefreshAction : byte
+        {
+            LeaveUntouched = 0,
+            RestoreVanilla,
+            ApplyCustom,
+        }
+
+        internal static UsernameRefreshAction DecideRefreshAction(
+            bool hasCustomTint,
+            bool wasTintedByUs,
+            int teamOrdinal,
+            bool teamsEnabled,
+            bool serverAllowsCustomOverTeam)
+        {
+            if (hasCustomTint && ShouldUseCustomUsernameTint(teamOrdinal, teamsEnabled, serverAllowsCustomOverTeam))
+                return UsernameRefreshAction.ApplyCustom;
+
+            return wasTintedByUs ? UsernameRefreshAction.RestoreVanilla : UsernameRefreshAction.LeaveUntouched;
+        }
+
+        internal static CloakColor GetVanillaRestoreColor(int teamOrdinal, bool teamsEnabled) =>
+            ColorPresetCatalog.GetVanillaTeamColor(teamsEnabled ? teamOrdinal : 0);
+
         internal static void RefreshLocalHeroUsername(ICloakRuntimeHost host, ClientAddon addon)
         {
             if (!_applied) return;
 
-            // If disabled and we never tinted the local username, leave other mods (e.g. SSMP.Essentials) untouched.
-            if (host.IsLocalUsernameTintDisabled && !_tintedLocalUsername)
+            var teamOrdinal = addon.LocalPlayerTeamOrdinal;
+            var action = DecideRefreshAction(
+                hasCustomTint: !host.IsLocalUsernameTintDisabled,
+                wasTintedByUs: _tintedLocalUsername,
+                teamOrdinal,
+                addon.TeamsEnabled,
+                addon.ServerCustomUsernameOverridesTeam);
+
+            // If we should not tint and we never tinted the local username, leave other mods (e.g. SSMP.Essentials) untouched.
+            if (action == UsernameRefreshAction.LeaveUntouched)
                 return;
 
             var hero = HeroController.SilentInstance;
@@ -131,11 +163,9 @@ namespace HornetCloakColor.SSMP.Client
             var tmp = host.FindUsernameTmpUnder(hero.gameObject);
             if (tmp == null) return;
 
-            var teamOrdinal = addon.LocalPlayerTeamOrdinal;
-            host.SetUsernameTmpColor(tmp, ColorPresetCatalog.GetVanillaTeamColor(teamOrdinal).ToUnityColor());
-
-            if (host.IsLocalUsernameTintDisabled)
+            if (action == UsernameRefreshAction.RestoreVanilla)
             {
+                host.SetUsernameTmpColor(tmp, GetVanillaRestoreColor(teamOrdinal, addon.TeamsEnabled).ToUnityColor());
                 _tintedLocalUsername = false;
                 return;
             }
@@ -149,9 +179,12 @@ namespace HornetCloakColor.SSMP.Client
             Component tmp,
             int teamOrdinal)
         {
-            if (host.IsLocalUsernameTintDisabled) return;
-            if (!ShouldUseCustomUsernameTint(teamOrdinal, addon.TeamsEnabled, addon.ServerCustomUsernameOverridesTeam))
+            if (host.IsLocalUsernameTintDisabled
+                || !ShouldUseCustomUsernameTint(teamOrdinal, addon.TeamsEnabled, addon.ServerCustomUsernameOverridesTeam))
+            {
+                _tintedLocalUsername = false;
                 return;
+            }
 
             var proposed = host.GetLocalUsernameRgb().ToUnityColor();
             var ctx = new UsernameTintContext(
@@ -174,9 +207,12 @@ namespace HornetCloakColor.SSMP.Client
             int teamOrdinal)
         {
             var remote = addon.GetRemoteUsernameTintOrNull(playerId);
-            if (remote == null) return;
-            if (!ShouldUseCustomUsernameTint(teamOrdinal, addon.TeamsEnabled, addon.ServerCustomUsernameOverridesTeam))
+            if (remote == null
+                || !ShouldUseCustomUsernameTint(teamOrdinal, addon.TeamsEnabled, addon.ServerCustomUsernameOverridesTeam))
+            {
+                addon.ClearRemoteUsernameTinted(playerId);
                 return;
+            }
 
             var proposed = remote.Value.ToUnityColor();
             var ctx = new UsernameTintContext(

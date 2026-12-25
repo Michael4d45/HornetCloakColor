@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
 using HornetCloakColor.Protocol;
 using HornetCloakColor.Shared;
 using UnityEngine;
@@ -162,10 +165,30 @@ namespace HornetCloakColor.Client
             mat.SetTexture(CloakShaderManager.CloakMaskTexId, mask);
         }
 
+        private static readonly Dictionary<Type, FieldInfo?> MeshColorsFieldBySpriteType = new();
+
+        private static Array? GetCachedMeshColorsArray(tk2dBaseSprite sprite)
+        {
+            var type = sprite.GetType();
+            if (!MeshColorsFieldBySpriteType.TryGetValue(type, out var field))
+            {
+                for (var t = type; t != null && typeof(tk2dBaseSprite).IsAssignableFrom(t); t = t.BaseType)
+                {
+                    field = t.GetField("meshColors", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly);
+                    if (field != null)
+                        break;
+                }
+                MeshColorsFieldBySpriteType[type] = field;
+            }
+
+            return field?.GetValue(sprite) as Array;
+        }
+
         /// <summary>
-        /// tk2d sets <see cref="Mesh.colors"/> from <c>sprite.color</c>. During some rebuild frames the
-        /// mesh vertex count and existing color array can disagree; Unity then logs "Mesh.colors is out
-        /// of bounds". Skip the sprite write in that state (material tint still applies where shaders use it).
+        /// tk2d sets <see cref="Mesh.colors"/> from <c>sprite.color</c> via its cached <c>meshColors</c>
+        /// array. During some rebuild frames the mesh vertex count and cached <c>meshColors</c> length can
+        /// disagree; Unity then logs "Mesh.colors is out of bounds". Skip the sprite write in that state
+        /// without touching <see cref="Mesh.colors"/> (which allocates a managed array copy every call).
         /// </summary>
         internal static bool Tk2dSpriteVertexColorsSafeToMutate(tk2dBaseSprite sprite)
         {
@@ -175,7 +198,7 @@ namespace HornetCloakColor.Client
             if (mesh == null) return false;
             var vc = mesh.vertexCount;
             if (vc <= 0) return false;
-            var cols = mesh.colors;
+            var cols = GetCachedMeshColorsArray(sprite);
             if (cols != null && cols.Length > 0 && cols.Length != vc)
                 return false;
             return true;

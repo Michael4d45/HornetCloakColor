@@ -58,6 +58,15 @@ namespace HornetCloakColor.SSMP.Client
                         _entryGameObjectProp = args[1].GetProperty("GameObject", BindingFlags.Public | BindingFlags.Instance);
                 }
 
+                if (_mapEntriesField == null || _dictTryGetValue == null || _entryGameObjectProp == null)
+                {
+                    _mapEntriesField = null;
+                    _dictTryGetValue = null;
+                    _entryGameObjectProp = null;
+                    host.LogWarn("SsmpMapIconPatcher: expected MapManager._mapEntries/GameObject members not found — remote map tint disabled.");
+                    return;
+                }
+
                 var harmony = new Harmony(HarmonyId);
                 harmony.Patch(
                     createIcon,

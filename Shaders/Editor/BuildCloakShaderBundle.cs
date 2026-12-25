@@ -154,7 +154,13 @@ namespace HornetCloakColor.EditorTools
             catch (Exception ex)
             {
                 Debug.LogError($"[HornetCloakColor] BuildAssetBundles threw for {target}: {ex}");
-                if (interactive) ShowBuildSupportMissingDialog(target, ex.Message);
+                if (interactive)
+                {
+                    EditorUtility.DisplayDialog(
+                        "HornetCloakColor — shader bundle build failed",
+                        $"BuildAssetBundles failed for {sub}:\n\n{ex.Message}\n\nCheck the Unity Console for details.",
+                        "OK");
+                }
                 return false;
             }
 
@@ -162,8 +168,20 @@ namespace HornetCloakColor.EditorTools
             {
                 Debug.LogError($"[HornetCloakColor] BuildAssetBundles returned null for {target}.");
                 if (interactive)
-                    ShowBuildSupportMissingDialog(target, "Check Console for missing platform build support module.");
+                {
+                    EditorUtility.DisplayDialog(
+                        "HornetCloakColor — shader bundle build failed",
+                        $"BuildAssetBundles returned null for {sub}. Check the Unity Console for shader compile or I/O errors.",
+                        "OK");
+                }
                 return false;
+            }
+
+            foreach (var sidecar in new[] { BundleName + ".manifest", sub, sub + ".manifest" })
+            {
+                var sidecarPath = Path.Combine(outDir, sidecar);
+                if (File.Exists(sidecarPath))
+                    File.Delete(sidecarPath);
             }
 
             var produced = Path.Combine(outDir, BundleName);

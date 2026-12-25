@@ -41,6 +41,8 @@ namespace HornetCloakColor.Tests
         [InlineData("#FFF")]
         [InlineData("#GGGGGG")]
         [InlineData("256,0,0")]
+        [InlineData("+1,+2,+3")]
+        [InlineData("-0,-0,-0")]
         [InlineData("1,2")]
         [InlineData("not-a-color")]
         public void CloakColor_TryParse_InvalidInputsReturnFalse(string input)
@@ -263,11 +265,20 @@ namespace HornetCloakColor.Tests
                 Assert.False(CloakDebugConfig.SpritesheetOverlayText);
                 Assert.Equal(4, CloakDebugConfig.HeroMeshRescanIntervalFrames);
 
-                CloakDebugConfig.ParseAllowlist("exact_frame.png, witch_*");
+                CloakDebugConfig.ParseAllowlist("exact_frame.png, witch_*, WITCH_*, *, .png, ., .., ..*, .*");
                 Assert.True(CloakDebugConfig.ShouldAutoDumpMissingMask("exact_frame"));
                 Assert.True(CloakDebugConfig.ShouldAutoDumpMissingMask("EXACT_FRAME.png"));
                 Assert.True(CloakDebugConfig.ShouldAutoDumpMissingMask("witch_down_slash0001"));
                 Assert.False(CloakDebugConfig.ShouldAutoDumpMissingMask("other_frame"));
+                Assert.False(CloakDebugConfig.ShouldAutoDumpMissingMask("tex"));
+                Assert.False(CloakDebugConfig.ShouldAutoDumpMissingMask("texture_something"));
+                Assert.Single(CloakDebugConfig.MissingMaskDumpAllowlist);
+                Assert.Single(CloakDebugConfig.MissingMaskDumpAllowlistPrefixes);
+
+                Assert.Equal("CloakMasks/Texture2D/(no name)", CloakSpritesheetPaths.FormatTexture2DMaskPath(null));
+                Assert.Equal("CloakMasks/Texture2D/(no name)", CloakSpritesheetPaths.FormatTexture2DMaskPath(""));
+                Assert.Equal("CloakMasks/Texture2D/(no name)", CloakSpritesheetPaths.FormatTexture2DMaskPath("   "));
+                Assert.Equal("CloakMasks/Texture2D/frame_01.png", CloakSpritesheetPaths.FormatTexture2DMaskPath("frame_01"));
 
                 var delays = CloakDebugConfig.ParseSweepDelays("5, 30.5, -1, invalid");
                 Assert.Equal(new[] { 5f, 30.5f }, delays);

@@ -99,6 +99,7 @@ namespace HornetCloakColor.Client
         {
             var exact = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var prefixes = new List<string>();
+            var seenPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             if (!string.IsNullOrWhiteSpace(csv))
             {
@@ -109,14 +110,14 @@ namespace HornetCloakColor.Client
 
                     if (s.EndsWith("*", StringComparison.Ordinal))
                     {
-                        var prefix = NormalizeStem(s.Substring(0, s.Length - 1));
-                        if (prefix.Length > 0 && !prefixes.Contains(prefix))
+                        var prefix = TryNormalizeAllowlistStem(s.Substring(0, s.Length - 1));
+                        if (prefix != null && seenPrefixes.Add(prefix))
                             prefixes.Add(prefix);
                     }
                     else
                     {
-                        var stem = NormalizeStem(s);
-                        if (stem.Length > 0)
+                        var stem = TryNormalizeAllowlistStem(s);
+                        if (stem != null)
                             exact.Add(stem);
                     }
                 }
@@ -151,8 +152,8 @@ namespace HornetCloakColor.Client
             if (MissingMaskDumpAllowlist.Count == 0 && MissingMaskDumpAllowlistPrefixes.Count == 0)
                 return false;
 
-            var stem = NormalizeStem(textureName);
-            if (stem.Length == 0) return false;
+            var stem = TryNormalizeAllowlistStem(textureName);
+            if (stem == null) return false;
 
             if (MissingMaskDumpAllowlist.Contains(stem))
                 return true;
@@ -166,11 +167,13 @@ namespace HornetCloakColor.Client
             return false;
         }
 
-        private static string NormalizeStem(string raw)
+        private static string? TryNormalizeAllowlistStem(string raw)
         {
             var t = raw.Trim();
             if (t.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-                t = t.Substring(0, t.Length - 4);
+                t = t.Substring(0, t.Length - 4).Trim();
+            if (t.Length == 0 || t == "." || t == "..")
+                return null;
             return CloakDiskNames.SanitizeFileStem(t);
         }
     }

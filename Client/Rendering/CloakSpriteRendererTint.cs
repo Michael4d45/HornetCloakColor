@@ -172,10 +172,13 @@ namespace HornetCloakColor.Client
             var sourceMat = ReferenceEquals(shared, _clonedMaterial) && _originalMaterial != null
                 ? _originalMaterial
                 : shared;
+            var sourceChanged = !ReferenceEquals(sourceMat, _originalMaterial);
             _originalMaterial = sourceMat;
 
-            if (_clonedMaterial == null)
+            if (_clonedMaterial == null || sourceChanged)
             {
+                if (_clonedMaterial != null)
+                    Destroy(_clonedMaterial);
                 _clonedMaterial = new Material(sourceMat)
                 {
                     name = $"{sourceMat.name} (CloakSpriteRecolor)",

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace HornetCloakColor.Shared
 {
@@ -74,9 +75,9 @@ namespace HornetCloakColor.Shared
             {
                 var parts = trimmed.Split(',');
                 if (parts.Length != 3) return false;
-                if (!byte.TryParse(parts[0].Trim(), out var r)) return false;
-                if (!byte.TryParse(parts[1].Trim(), out var g)) return false;
-                if (!byte.TryParse(parts[2].Trim(), out var b)) return false;
+                if (!byte.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var r)) return false;
+                if (!byte.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var g)) return false;
+                if (!byte.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var b)) return false;
                 color = new CloakColor(r, g, b);
                 return true;
             }

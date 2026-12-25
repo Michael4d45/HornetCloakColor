@@ -298,7 +298,10 @@ namespace HornetCloakColor.Client
                 }
 
                 if (cachedById.width != mainTex.width || cachedById.height != mainTex.height)
+                {
+                    ByTextureCollectionKey[compositeKey] = null;
                     return false;
+                }
 
                 LastUsedScene[cachedById] = _sceneGeneration;
                 mask = cachedById;

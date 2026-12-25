@@ -129,6 +129,12 @@ namespace HornetCloakColor.SSMP.Client
 
         internal void MarkRemoteUsernameTinted(ushort playerId) => GetOrCreate(playerId).UsernameTinted = true;
 
+        internal void ClearRemoteUsernameTinted(ushort playerId)
+        {
+            if (_players.TryGetValue(playerId, out var state))
+                state.UsernameTinted = false;
+        }
+
         private void OnConnected()
         {
             _pushedAfterServerReady = false;
@@ -278,7 +284,7 @@ namespace HornetCloakColor.SSMP.Client
             if (!_players.TryGetValue(playerId, out var state)) return;
             var hasTint = state.Username.HasValue;
 
-            // Do not overwrite another mod's username color (e.g. SSMP.Essentials) if we never tinted this player.
+            // Quick exit when we have no tint and never tinted this player.
             if (!hasTint && !state.UsernameTinted) return;
 
             if (_api == null) return;
@@ -287,16 +293,29 @@ namespace HornetCloakColor.SSMP.Client
             var container = player.PlayerContainer;
             if (container == null) return;
 
+            var teamOrdinal = (int)player.Team;
+            var action = SsmpUsernamePatcher.DecideRefreshAction(
+                hasCustomTint: hasTint,
+                wasTintedByUs: state.UsernameTinted,
+                teamOrdinal,
+                TeamsEnabled,
+                ServerCustomUsernameOverridesTeam);
+
+            // Do not overwrite another mod's username color (e.g. SSMP.Essentials) if we should not tint
+            // right now and never tinted this player.
+            if (action == SsmpUsernamePatcher.UsernameRefreshAction.LeaveUntouched) return;
+
             var tmp = _host.FindUsernameTmpUnder(container);
             if (tmp == null) return;
 
-            var teamOrdinal = (int)player.Team;
-            _host.SetUsernameTmpColor(tmp, ColorPresetCatalog.GetVanillaTeamColor(teamOrdinal).ToUnityColor());
-
-            if (hasTint)
-                SsmpUsernamePatcher.ApplyRemoteUsername(_host, this, tmp, playerId, teamOrdinal);
-            else
+            if (action == SsmpUsernamePatcher.UsernameRefreshAction.RestoreVanilla)
+            {
+                _host.SetUsernameTmpColor(tmp, SsmpUsernamePatcher.GetVanillaRestoreColor(teamOrdinal, TeamsEnabled).ToUnityColor());
                 state.UsernameTinted = false;
+                return;
+            }
+
+            SsmpUsernamePatcher.ApplyRemoteUsername(_host, this, tmp, playerId, teamOrdinal);
         }
 
         private void SyncLocalFromHost()

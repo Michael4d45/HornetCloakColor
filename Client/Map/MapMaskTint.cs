@@ -162,10 +162,10 @@ namespace HornetCloakColor.Client
             foreach (var sprite in _sprites)
             {
                 if (sprite == null) continue;
-                if (!CloakMaterialApplier.Tk2dSpriteVertexColorsSafeToMutate(sprite))
-                    continue;
                 var current = sprite.color;
                 if (current.r == tint.r && current.g == tint.g && current.b == tint.b)
+                    continue;
+                if (!CloakMaterialApplier.Tk2dSpriteVertexColorsSafeToMutate(sprite))
                     continue;
                 sprite.color = new Color(tint.r, tint.g, tint.b, current.a);
             }
@@ -181,7 +181,7 @@ namespace HornetCloakColor.Client
 
         private void DumpHierarchyOnce()
         {
-            if (_diagDumped || !CloakDebugConfig.DebugLogging) return;
+            if (_diagDumped || !CloakDebugConfig.LogMapIconDiagnostics) return;
             _diagDumped = true;
 
             var sb = new StringBuilder();

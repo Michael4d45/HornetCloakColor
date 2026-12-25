@@ -14,8 +14,8 @@ def report(path, threshold, window=None):
     print(f"{path.name}  frames={len(intervals)}  p99={p99:.2f} ms  max={max(intervals):.2f} ms")
     events = {}
     for line in path.with_suffix(".events").read_text().splitlines():
-        index, rest = line.split(maxsplit=1)
-        scene, gc = rest.rsplit(maxsplit=1)
+        index, rest = line.split(" ", 1)
+        scene, gc = rest.rsplit(" ", 1)
         events[int(index)] = scene, int(gc)
     scene, gc = events[0]
     entered = None

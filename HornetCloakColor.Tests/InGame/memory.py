@@ -13,8 +13,8 @@ def report(path):
         raise ValueError(f"{path}: mismatched timer frequencies")
     events = []
     for line in path.with_suffix(".events").read_text().splitlines():
-        index, rest = line.split(maxsplit=1)
-        scene, gc = rest.rsplit(maxsplit=1)
+        index, rest = line.split(" ", 1)
+        scene, gc = rest.rsplit(" ", 1)
         events.append((int(index), scene, int(gc)))
     print(f"{path.name}  total collections={events[-1][2]}")
     for sample in samples:

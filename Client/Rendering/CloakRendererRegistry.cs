@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using HornetCloakColor.Protocol;
 using HornetCloakColor.Shared;
 using UnityEngine;
@@ -30,7 +31,14 @@ namespace HornetCloakColor.Client
             }
         }
 
-        private static readonly Dictionary<MeshRenderer, Binding> Owners = new();
+        private sealed class ReferenceComparer : IEqualityComparer<MeshRenderer>
+        {
+            public static readonly ReferenceComparer Instance = new();
+            public bool Equals(MeshRenderer? x, MeshRenderer? y) => ReferenceEquals(x, y);
+            public int GetHashCode(MeshRenderer obj) => RuntimeHelpers.GetHashCode(obj);
+        }
+
+        private static readonly Dictionary<MeshRenderer, Binding> Owners = new(ReferenceComparer.Instance);
         private readonly List<Binding> _bindings = new();
         private readonly CloakMaterialPool<Material> _pool = new();
         private int _scan;

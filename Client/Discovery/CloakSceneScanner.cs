@@ -271,7 +271,7 @@ namespace HornetCloakColor.Client
             yield return null;
 
             ScannerProfile.Begin(ScannerProfile.Phase.FindTk2d);
-            var sprites = FindObjectsByType<tk2dSprite>(FindObjectsSortMode.None);
+            var sprites = FindObjectsByType<tk2dBaseSprite>(FindObjectsSortMode.None);
             ScannerProfile.End(ScannerProfile.Phase.FindTk2d);
             if (sprites != null)
             {

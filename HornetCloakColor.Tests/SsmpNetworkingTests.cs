@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections;
+using System.IO;
 using System.Reflection;
+using HornetCloakColor.Protocol;
 using HornetCloakColor.Shared;
+using HornetCloakColor.SSMP.Client;
 using HornetCloakColor.SSMP.Server;
 using SSMP.Api.Client.Networking;
 using ClientAddon = HornetCloakColor.SSMP.Client.ClientAddon;
@@ -44,23 +47,66 @@ namespace HornetCloakColor.Tests
         }
 
         [Fact]
-        public void CosmeticsDeltaPacket_SanitizesUnknownFlagsAndReportsInvalidProtocolVersion()
+        public void CosmeticsDeltaPacket_WriteMasksUnknownFlags_AndReadRejectsInvalidVersionOrUnknownWireFlags()
         {
-            var sent = new PlayerCosmeticsDeltaPacket
+            var sanitized = new PlayerCosmeticsDeltaPacket
             {
-                ProtocolVersion = 99,
                 PlayerId = 5,
                 Revision = 3,
                 Flags = CosmeticsFlags.HasCloak | (CosmeticsFlags)0x80,
                 Cloak = new CloakNetAppearance(new CloakColor(1, 2, 3), 100),
             };
+            var rxValid = new PlayerCosmeticsDeltaPacket();
+            rxValid.ReadData(Serialize(sanitized));
+            Assert.True(rxValid.IsValidVersion);
+            Assert.Equal(CosmeticsFlags.HasCloak, rxValid.Flags);
 
-            var wire = Serialize(sent);
-            var received = new PlayerCosmeticsDeltaPacket();
-            received.ReadData(wire);
+            // Invalid protocol version is rejected before reading the rest of the payload.
+            var badVersion = new PlayerCosmeticsDeltaPacket
+            {
+                ProtocolVersion = 99,
+                PlayerId = 5,
+                Revision = 3,
+                Flags = CosmeticsFlags.HasCloak,
+                Cloak = new CloakNetAppearance(new CloakColor(1, 2, 3), 100),
+            };
+            var rxBadVersion = new PlayerCosmeticsDeltaPacket();
+            Assert.Throws<InvalidDataException>(() => rxBadVersion.ReadData(Serialize(badVersion)));
+            Assert.False(rxBadVersion.IsValidVersion);
+            Assert.Equal(CosmeticsFlags.None, rxBadVersion.Flags);
 
-            Assert.False(received.IsValidVersion);
-            Assert.Equal(CosmeticsFlags.HasCloak, received.Flags);
+            // Unknown wire flags are rejected instead of silently masking off unknown trailing payload.
+            var rawPacket = MakePacket(p =>
+            {
+                p.Write(PlayerCosmeticsDeltaPacket.CurrentProtocolVersion);
+                p.Write((ushort)5);
+                p.Write((uint)3);
+                p.Write((byte)(CosmeticsFlags.HasCloak | (CosmeticsFlags)0x80));
+            });
+            var rxBadFlags = new PlayerCosmeticsDeltaPacket();
+            Assert.Throws<InvalidDataException>(() => rxBadFlags.ReadData(rawPacket));
+            Assert.Equal(CosmeticsFlags.None, rxBadFlags.Flags);
+
+            // Snapshot rejects invalid protocol version before reading arbitrary entry count.
+            var badSnapshotPacket = MakePacket(p =>
+            {
+                p.Write((byte)99);
+                p.Write(ushort.MaxValue);
+            });
+            var rxBadSnapshot = new CosmeticsSnapshotPacket();
+            Assert.Throws<InvalidDataException>(() => rxBadSnapshot.ReadData(badSnapshotPacket));
+            Assert.False(rxBadSnapshot.IsValidVersion);
+            Assert.Empty(rxBadSnapshot.Entries);
+
+            // Rules packet rejects invalid protocol version.
+            var badRulesPacket = MakePacket(p =>
+            {
+                p.Write((byte)99);
+                p.Write(true);
+            });
+            var rxBadRules = new ServerUsernameColorRulesPacket();
+            Assert.Throws<InvalidDataException>(() => rxBadRules.ReadData(badRulesPacket));
+            Assert.False(rxBadRules.IsValidVersion);
         }
 
         [Fact]
@@ -200,6 +246,69 @@ namespace HornetCloakColor.Tests
             Assert.IsType<PacketDataCollection<PlayerCosmeticsDeltaPacket>>(PacketFactories.InstantiateForClient(PacketId.CosmeticsDelta));
             Assert.IsType<CosmeticsSnapshotPacket>(PacketFactories.InstantiateForClient(PacketId.CosmeticsSnapshot));
             Assert.IsType<ServerUsernameColorRulesPacket>(PacketFactories.InstantiateForClient(PacketId.ServerUsernameColorRules));
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => PacketFactories.InstantiateForServer((PacketId)99));
+            Assert.Throws<ArgumentOutOfRangeException>(() => PacketFactories.InstantiateForClient((PacketId)99));
+        }
+
+        [Fact]
+        public void UsernameRefreshDecision_RespectsTeamsEnabledAndLeavesThirdPartyTintsUntouched()
+        {
+            // When teams are disabled, vanilla restore color is always white even if a stale team ordinal remains.
+            Assert.Equal(
+                ColorPresetCatalog.GetVanillaTeamColor(0),
+                SsmpUsernamePatcher.GetVanillaRestoreColor(teamOrdinal: 2, teamsEnabled: false));
+            Assert.Equal(
+                ColorPresetCatalog.GetVanillaTeamColor(2),
+                SsmpUsernamePatcher.GetVanillaRestoreColor(teamOrdinal: 2, teamsEnabled: true));
+
+            // Under team precedence, if we never tinted this player, leave other mods' username colors untouched.
+            Assert.Equal(
+                SsmpUsernamePatcher.UsernameRefreshAction.LeaveUntouched,
+                SsmpUsernamePatcher.DecideRefreshAction(
+                    hasCustomTint: true,
+                    wasTintedByUs: false,
+                    teamOrdinal: 1,
+                    teamsEnabled: true,
+                    serverAllowsCustomOverTeam: false));
+
+            // If we previously tinted this player and team precedence now blocks us, restore vanilla team color.
+            Assert.Equal(
+                SsmpUsernamePatcher.UsernameRefreshAction.RestoreVanilla,
+                SsmpUsernamePatcher.DecideRefreshAction(
+                    hasCustomTint: true,
+                    wasTintedByUs: true,
+                    teamOrdinal: 1,
+                    teamsEnabled: true,
+                    serverAllowsCustomOverTeam: false));
+
+            // When teams are disabled (even with stale non-zero team ordinal), custom tint applies.
+            Assert.Equal(
+                SsmpUsernamePatcher.UsernameRefreshAction.ApplyCustom,
+                SsmpUsernamePatcher.DecideRefreshAction(
+                    hasCustomTint: true,
+                    wasTintedByUs: false,
+                    teamOrdinal: 2,
+                    teamsEnabled: false,
+                    serverAllowsCustomOverTeam: false));
+
+            // When custom tint is disabled and we never tinted, leave untouched; if we tinted, restore vanilla.
+            Assert.Equal(
+                SsmpUsernamePatcher.UsernameRefreshAction.LeaveUntouched,
+                SsmpUsernamePatcher.DecideRefreshAction(
+                    hasCustomTint: false,
+                    wasTintedByUs: false,
+                    teamOrdinal: 0,
+                    teamsEnabled: false,
+                    serverAllowsCustomOverTeam: false));
+            Assert.Equal(
+                SsmpUsernamePatcher.UsernameRefreshAction.RestoreVanilla,
+                SsmpUsernamePatcher.DecideRefreshAction(
+                    hasCustomTint: false,
+                    wasTintedByUs: true,
+                    teamOrdinal: 2,
+                    teamsEnabled: false,
+                    serverAllowsCustomOverTeam: false));
         }
 
         [Fact]
@@ -286,11 +395,13 @@ namespace HornetCloakColor.Tests
         }
 
         // SSMP exposes IPacket publicly but keeps the wire implementation internal.
-        private static IPacket Serialize(IPacketData data)
+        private static IPacket Serialize(IPacketData data) => MakePacket(data.WriteData);
+
+        private static IPacket MakePacket(Action<IPacket> write)
         {
             var type = typeof(IPacket).Assembly.GetType("SSMP.Networking.Packet.Packet", throwOnError: true)!;
             var writer = (IPacket)Activator.CreateInstance(type)!;
-            data.WriteData(writer);
+            write(writer);
             var bytes = (byte[])type.GetMethod("ToArray")!.Invoke(writer, null)!;
             return (IPacket)Activator.CreateInstance(type, bytes)!;
         }

@@ -31,10 +31,10 @@ namespace HornetCloakColor.Client
         /// </summary>
         public static string FormatTexture2DMaskPath(string? spriteOrTextureName)
         {
-            var stem = CloakDiskNames.SanitizeFileStem(spriteOrTextureName);
-            if (stem.Length == 0)
+            if (string.IsNullOrWhiteSpace(spriteOrTextureName))
                 return "CloakMasks/Texture2D/(no name)";
 
+            var stem = CloakDiskNames.SanitizeFileStem(spriteOrTextureName);
             return $"CloakMasks/Texture2D/{stem}.png";
         }
     }

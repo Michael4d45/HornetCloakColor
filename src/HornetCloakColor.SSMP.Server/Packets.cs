@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using HornetCloakColor.Shared;
 using SSMP.Logging;
 using SSMP.Networking.Packet;
@@ -82,9 +83,32 @@ namespace HornetCloakColor.SSMP.Server
         public void ReadData(IPacket packet)
         {
             ProtocolVersion = packet.ReadByte();
+            if (!IsValidVersion)
+            {
+                PlayerId = 0;
+                Revision = 0;
+                Flags = CosmeticsFlags.None;
+                Cloak = CloakNetAppearance.Default;
+                HasCustomUsernameTint = false;
+                UsernameColor = CloakColor.Default;
+                throw new InvalidDataException(
+                    $"Unsupported PlayerCosmeticsDeltaPacket protocol version {ProtocolVersion} (expected {CurrentProtocolVersion}).");
+            }
+
             PlayerId = packet.ReadUShort();
             Revision = packet.ReadUInt();
-            Flags = (CosmeticsFlags)packet.ReadByte() & CosmeticsFlags.AllKnown;
+            var rawFlags = (CosmeticsFlags)packet.ReadByte();
+            if ((rawFlags & ~CosmeticsFlags.AllKnown) != 0)
+            {
+                Flags = CosmeticsFlags.None;
+                Cloak = CloakNetAppearance.Default;
+                HasCustomUsernameTint = false;
+                UsernameColor = CloakColor.Default;
+                throw new InvalidDataException(
+                    $"Unsupported PlayerCosmeticsDeltaPacket flags 0x{(byte)rawFlags:X2}.");
+            }
+
+            Flags = rawFlags;
 
             if ((Flags & CosmeticsFlags.HasCloak) != 0)
             {
@@ -150,6 +174,12 @@ namespace HornetCloakColor.SSMP.Server
         {
             Entries.Clear();
             ProtocolVersion = packet.ReadByte();
+            if (!IsValidVersion)
+            {
+                throw new InvalidDataException(
+                    $"Unsupported CosmeticsSnapshotPacket protocol version {ProtocolVersion} (expected {CurrentProtocolVersion}).");
+            }
+
             var count = packet.ReadUShort();
             for (var i = 0; i < count; i++)
             {
@@ -184,6 +214,13 @@ namespace HornetCloakColor.SSMP.Server
         public void ReadData(IPacket packet)
         {
             ProtocolVersion = packet.ReadByte();
+            if (!IsValidVersion)
+            {
+                CustomUsernameColorsOverrideTeamColors = false;
+                throw new InvalidDataException(
+                    $"Unsupported ServerUsernameColorRulesPacket protocol version {ProtocolVersion} (expected {CurrentProtocolVersion}).");
+            }
+
             CustomUsernameColorsOverrideTeamColors = packet.ReadBool();
         }
     }
@@ -196,7 +233,7 @@ namespace HornetCloakColor.SSMP.Server
                 PacketId.CosmeticsDelta => new PlayerCosmeticsDeltaPacket(),
                 PacketId.CosmeticsSnapshot => new CosmeticsSnapshotPacket(),
                 PacketId.ServerUsernameColorRules => new ServerUsernameColorRulesPacket(),
-                _ => Fallback(logger, $"HornetCloakColor: unknown server packet id {(int)id}.", new PlayerCosmeticsDeltaPacket()),
+                _ => RejectUnknownPacketId(logger, id, $"HornetCloakColor: unknown server packet id {(int)id}."),
             };
 
         public static IPacketData InstantiateForClient(PacketId id, ILogger? logger = null) =>
@@ -205,16 +242,16 @@ namespace HornetCloakColor.SSMP.Server
                 PacketId.CosmeticsDelta => new PacketDataCollection<PlayerCosmeticsDeltaPacket>(),
                 PacketId.CosmeticsSnapshot => new CosmeticsSnapshotPacket(),
                 PacketId.ServerUsernameColorRules => new ServerUsernameColorRulesPacket(),
-                _ => Fallback(logger, $"HornetCloakColor: unknown client packet id {(int)id}.", new PacketDataCollection<PlayerCosmeticsDeltaPacket>()),
+                _ => RejectUnknownPacketId(logger, id, $"HornetCloakColor: unknown client packet id {(int)id}."),
             };
 
-        private static IPacketData Fallback(ILogger? logger, string message, IPacketData fallback)
+        private static IPacketData RejectUnknownPacketId(ILogger? logger, PacketId id, string message)
         {
             if (logger != null)
                 logger.Warn(message);
             else
                 Console.Error.WriteLine($"[Warn : HornetCloakColor] {message}");
-            return fallback;
+            throw new ArgumentOutOfRangeException(nameof(id), id, message);
         }
     }
 }
