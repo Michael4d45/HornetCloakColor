@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mask Lab · Animation review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12151a;color:#edf0f4;font:14px/1.4 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:16px}
+header,nav,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:12px}
+h1{font-size:18px;margin:0;font-weight:600}
+small,#info,footer{color:#adb7c4;font-size:12px}
+select,input,button{font:inherit;color:inherit;border:1px solid #3c424b;border-radius:6px;background:#21262e;padding:6px 8px;min-width:0}
+button,select{cursor:pointer}button:hover{border-color:#b8ffe4}
+#clip{flex:1}#search{width:116px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+article{min-width:0;border-radius:9px;background:#20242b;overflow:hidden}
+h2{font-size:14px;font-weight:550;margin:0;padding:8px 12px;display:flex;justify-content:space-between;gap:4px;align-items:center}
+.viewport{overflow:hidden}canvas{cursor:zoom-in;display:block;width:100%;height:clamp(155px,38vw,420px);object-fit:contain;background:#1f1f1f;image-rendering:pixelated}
+p{margin:7px 12px;font-size:12px;color:#ccd3dd}
+#bars button.flag{border-top-color:#f4b579}
+#bars{display:flex;gap:2px;height:32px;margin:10px 0}
+#bars button{flex:1;padding:0;border-radius:3px;position:relative;overflow:hidden}
+#bars i{position:absolute;bottom:0;left:0;width:100%;background:#f4b579}
+#bars [aria-current=true]{border:2px solid #89edd1;background:#305c57}
+#play{background:#95ebd0;color:#122c2a;font-weight:650;min-width:68px}
+#info{margin-left:auto;font-variant-numeric:tabular-nums}
+footer{overflow-wrap:anywhere}#detail{color:#e1e8f0;margin:5px 0}
+@media(max-width:560px){main{padding:8px}#clip{flex-basis:80%;order:-1}#search{flex:1}h2{display:block}h2 small{display:block}p{margin:6px}section{gap:5px}}
+</style>
+<main>
+<header><h1>Animation review</h1><small id="count"></small></header>
+<div class="row">
+<input type="search" id="search" placeholder="Filter clips" aria-label="Filter clips">
+<select id="clip" aria-label="Animation"></select>
+<select id="color" aria-label="Cloak color"><option>Green</option><option>White</option><option>Black</option><option>Blue</option><option>Mask</option><option>Original</option></select>
+</div>
+<section>
+<article><h2><span id="left"></span><small id="value0"></small></h2><div class="viewport"><canvas id="a" title="Click to zoom both views"></canvas></div><p id="metrics0"></p></article>
+<article><h2><span id="right"></span><small id="value1"></small></h2><div class="viewport"><canvas id="b" title="Click to zoom both views"></canvas></div><p id="metrics1"></p></article>
+</section>
+<nav><button id="play">Play</button><button id="prev" aria-label="Previous frame">◀</button><button id="next" aria-label="Next frame">▶</button>
+<select id="speed" aria-label="Playback speed"><option value="0.125">⅛×</option><option value="0.25" selected>¼×</option><option value="0.5">½×</option><option value="1">1×</option></select>
+<button id="jump">Largest change</button><span id="info"></span></nav>
+<div id="bars" aria-label="Frame changes"></div>
+<footer><div id="detail"></div><div id="source"></div></footer>
+</main>
+<script>
+"use strict";
+const data=__REPORT__;
+const el=id=>document.getElementById(id), cache=new Map();
+let clip, index, timer, version=0;
+const layers=data.profile ? ["saved","prediction"] : [null,"saved"];
+function decode(id){
+  if(!cache.has(id)){
+    const img=new Image();
+    img.src="data:image/png;base64,"+data.images[id];
+    cache.set(id,img.decode().then(()=>{
+      const c=document.createElement("canvas");
+      c.width=img.width; c.height=img.height;
+      const ctx=c.getContext("2d",{willReadFrequently:true});
+      ctx.drawImage(img,0,0);
+      return ctx.getImageData(0,0,c.width,c.height);
+    }));
+  }
+  return cache.get(id);
+}
+function paint(canvas,src,frame,layer){
+  const [x,y,w,h]=clip.bounds;
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext("2d"), mode=el("color").value;
+  const width=src.width/2, pixels=ctx.createImageData(width,src.height);
+  for(let row=0;row<src.height;row++)for(let col=0;col<width;col++){
+    const i=4*(row*src.width+col), aux=i+4*width, o=4*(row*width+col), d=src.data;
+    const a=d[aux]/255, m=frame[layer] ? d[aux+(layer==="saved"?1:2)]/255 : 0;
+    const v=Math.max(d[i],d[i+1],d[i+2]), peak=Math.min(255,v*(mode==="Black" ? 0.18 : 1.38));
+    const low=Math.min(d[i],d[i+1],d[i+2])*peak/Math.max(1,v);
+    for(let j=0;j<3;j++){
+      const tint=mode==="Green"?(j===1?peak:low):mode==="Blue"?(j===2?peak:low):peak;
+      let rgb=d[i+j];
+      if(frame[layer] && mode!=="Original") rgb=mode==="Mask"?255*m:rgb+(tint-rgb)*m;
+      pixels.data[o+j]=rgb*a+31*(1-a);
+    }
+    pixels.data[o+3]=255;
+  }
+  ctx.fillStyle="#1f1f1f";ctx.fillRect(0,0,w,h);
+  ctx.putImageData(pixels,frame.origin[0]-x,frame.origin[1]-y);
+}
+const pct=x=>x==null?"—":Math.round(x*100)+"%";
+async function draw(){
+  const ticket=++version, f=clip.frames[index], t=clip.transitions.find(t=>t.end===index && t.start===previous)
+    ||clip.transitions.find(t=>t.end===index);
+  let src;
+  try{src=await decode(f.image)}catch(e){el("detail").textContent="Could not decode frame. "+e;stop();return}
+  if(ticket!==version)return;
+  const labels=clip.labels || (data.profile?["Saved mask","Prediction"]:["Original","Saved mask"]);
+  const notes=[];
+  layers.forEach((layer,i)=>{
+    const m=f[layer], change=t?.[layer], match=change?.match;
+    paint(el(i?"b":"a"),src,f,layer);
+    el(i?"right":"left").textContent=labels[i];
+    el("value"+i).textContent=match?"Change "+match.score.toFixed(1):"";
+    el("metrics"+i).textContent=m?"Coverage "+pct(m.coverage)+" · Soft "+pct(m.soft)+" · Pink "+pct(m.pink):
+      layer?"Mask unavailable · showing original":"Source artwork";
+    if(change?.flags.length){
+      const point=match?.point?" at "+match.point.join(", "):"";
+      const stable=match?.stable_pigment_score;
+      const check=stable==null?"":" · Stable pigment "+stable.toFixed(1);
+      notes.push(labels[i]+" · "+change.flags.join(", ")+point+check);
+    }
+  });
+  el("info").textContent="Frame "+(index+1)+" / "+clip.frames.length+"   ·   "+clip.fps+" fps"+(clip.order==="filename"?" assumed":"");
+  const matched=layers.some(k=>t?.[k]?.match);
+  el("detail").textContent=notes.join("   |   ") || (!t?"Opening frame":matched?"No flagged changes":"No comparable masked region");
+  el("source").textContent=f.name+"   ·   "+f.sheet+"   ·   "+(f.box?.join(", ")||"blank");
+  [...el("bars").children].forEach((b,i)=>b.setAttribute("aria-current",i===index));
+}
+function stop(){clearInterval(timer);timer=null;el("play").textContent="Play"}
+let previous=-1;
+function move(i){previous=index;index=i;draw()}
+function seek(i){stop();move(i)}
+function play(){
+  el("play").textContent="Pause";
+  timer=setInterval(()=>move(index+1===clip.frames.length?(clip.loop??0):index+1),1000/clip.fps/+el("speed").value);
+}
+function jump(){
+  const t=clip.transitions.reduce((a,b)=>a.score>=b.score?a:b);
+  index=t.start;seek(t.score?t.end:0);
+}
+function zoom(point){
+  for(const canvas of document.querySelectorAll("canvas")){
+    canvas.style.transformOrigin=point||"center";
+    canvas.style.transform=point?"scale(3)":"";
+    canvas.style.cursor=point?"zoom-out":"zoom-in";
+  }
+}
+for(const canvas of document.querySelectorAll("canvas")){
+  canvas.onclick=e=>zoom(canvas.style.transform ? null :
+    100*e.offsetX/canvas.clientWidth+"% "+100*e.offsetY/canvas.clientHeight+"%");
+}
+function choose(){
+  zoom(null);
+  stop();cache.clear();clip=data.clips[+el("clip").value];
+  el("bars").replaceChildren(...clip.frames.map((f,i)=>{
+    const b=document.createElement("button"), bar=document.createElement("i");
+    const incoming=clip.transitions.filter(t=>t.end===i);
+    const score=Math.max(0,...incoming.map(t=>t.score));
+    if(incoming.some(t=>layers.some(k=>t[k]?.flags.length)))b.className="flag";
+    b.title="Frame "+(i+1)+" · "+f.name+" · "+score.toFixed(1);
+    b.setAttribute("aria-label",b.title);
+    bar.style.height=100*score/Math.max(clip.score,8)+"%";b.append(bar);
+    b.onclick=()=>{index=incoming.find(t=>t.score===score)?.start??-1;seek(i)};return b;
+  }));
+  if(clip.focus!=null){index=-1;seek(clip.focus)}else jump();
+}
+function filter(){
+  const q=el("search").value.toLowerCase();
+  const items=data.clips.flatMap((c,i)=>c.name.toLowerCase().includes(q)?[new Option(c.name+"   ·   "+c.score.toFixed(1),i)]:[]);
+  el("clip").replaceChildren(...items);el("count").textContent=(data.profile||"Saved masks")+"   /   "+items.length+" clips";
+  for(const part of document.querySelectorAll("section,nav,#bars,footer"))part.style.display=items.length?"":"none";
+  if(items.length)choose();else stop();
+}
+el("play").onclick=()=>timer?stop():play();
+el("speed").onchange=()=>{if(timer){stop();play()}};
+el("prev").onclick=()=>seek(previous===clip.frames.length-1 && clip.loop===index ? previous : (index+clip.frames.length-1)%clip.frames.length);
+el("next").onclick=()=>seek((index+1)%clip.frames.length);
+el("jump").onclick=jump; el("color").onchange=draw;
+el("clip").onchange=choose;el("search").oninput=filter;
+filter();
+</script>
+</html>

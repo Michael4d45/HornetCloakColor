@@ -1,0 +1,260 @@
+[
+  {
+    "source": "Coral Tendril Cln/atlas0-original.png",
+    "rgba": "59a79ab19b15f65fbeec33dc7d545aa34b9c54dacfe3f06f799589cf7129d58c",
+    "cases": [
+      {
+        "name": "pink-streak",
+        "box": [
+          883,
+          18,
+          1021,
+          149
+        ],
+        "area": 6187,
+        "sprite": "646451d38e7bcb21ef0daf1d2ff0b433dfe045bd7c1cd797c2b63ad73ceb074f",
+        "mask": "55af3b337667c912898e1898d1aba66b9222444362e845be6b193c9103ac31ca",
+        "review": "Isolated violet streak. The entire effect should stay pink."
+      },
+      {
+        "name": "tendril-crossing",
+        "box": [
+          0,
+          670,
+          185,
+          839
+        ],
+        "area": 12785,
+        "sprite": "a0e25218e97783ac93ae500c70d02655895dc980cce185aa3927ab34b1161fc1",
+        "mask": "327f12ae9c35c4b39c365533f9b7e989c643392c42da32361b6be8758e81e558",
+        "review": "Two pink tendrils cross the exposed cloak. Keep the tendrils and needle clear."
+      },
+      {
+        "name": "clean-folds",
+        "box": [
+          231,
+          675,
+          407,
+          856
+        ],
+        "area": 11521,
+        "sprite": "c77fbafbb84378606c769cb6cb14a1e83881b1580cff717e7b1af726b2da331d",
+        "mask": "6126cba49ac08c912df8f2cf52d5710cc8b7c77d49144c989e60c2a397036313",
+        "review": "Opaque lower lobes between the head and needle."
+      },
+      {
+        "name": "tendril-wrap",
+        "box": [
+          224,
+          856,
+          440,
+          1024
+        ],
+        "area": 12245,
+        "sprite": "19a8b0718839f3b2f100290cd8e26ba7f98ffcd45d154c83e506b2a62267fa39",
+        "mask": "b9fc6bbc72115ad128997ca6e881b528f2499c5ca7a2f607b0ff845bff69fbd6",
+        "review": "Preserve the bright ring and the dark gaps between its coils."
+      }
+    ]
+  },
+  {
+    "source": "Dustroach Cln/atlas0-original.png",
+    "rgba": "5ba2a41ce88abc5c04411b75e01aa04c4ec411506629140225df4b14e88ab826",
+    "cases": [
+      {
+        "name": "creature-contact",
+        "box": [
+          0,
+          671,
+          202,
+          1019
+        ],
+        "area": 30258,
+        "sprite": "81e9b02a7e91db99825d3bbe8a48606999a89a92d52a1732349e7c8a6be0eb89",
+        "mask": "29748f2320d541f01f5490414a6ca705dd836386589d3c5930aad47e2b0f61ae",
+        "review": "Fabric tucked between the claw, needle and white head."
+      },
+      {
+        "name": "narrow-fold",
+        "box": [
+          55,
+          1327,
+          238,
+          1643
+        ],
+        "area": 30164,
+        "sprite": "f6db93a7f7f5a06c1a3ec553901c69b83617fcd63363503cc247bf54f523b35a",
+        "mask": "6fc0062910ef48ce554b4c678f6aa130135e1ffa15fc1af66bd8922fbbd51683",
+        "review": "Thin vertical strip beside the creature. Check the partially exposed hem."
+      },
+      {
+        "name": "blurred-hem",
+        "box": [
+          299,
+          1719,
+          516,
+          2045
+        ],
+        "area": 29920,
+        "sprite": "eeadd87c6a7ac864bf2fbdd3dbfbe98b475be08a9c838b1bc90fa95708d56c17",
+        "mask": "289d4d99914c742b7e344f8c59dd94fd6ad5910d18aec397c82fb9329cf3cc16",
+        "review": "Blurred lower hem against brown shell and white head."
+      }
+    ]
+  },
+  {
+    "source": "Hornet CrestWeapon Whip Cln/atlas0-original.png",
+    "rgba": "0bb54441b15b08f0d3bc73e938f1015dfd9c5e09a6ff563e2422e004f0c7d1c8",
+    "cases": [
+      {
+        "name": "needle-crossing",
+        "box": [
+          463,
+          5,
+          641,
+          142
+        ],
+        "area": 10132,
+        "sprite": "81da3bbd6b22aa10f80451b755d12e8f61576736b51dc2bca4d5d00a0f553140",
+        "mask": "6003cd14ce439b7e7d682222596603351548ca7d6467974ac5ed993be441c79f",
+        "review": "Dark folds and a pale needle extending past the head."
+      },
+      {
+        "name": "whip-turn",
+        "box": [
+          638,
+          320,
+          797,
+          509
+        ],
+        "area": 13343,
+        "sprite": "7e154b009afa6f69c7f56d2df2c92866499596d25a1ad1d532c6bb10c319e0d3",
+        "mask": "df1c61b3bd622c984ca8c531bb18ec6801a34f7d8fb294c258dd0e3a2aae03a7",
+        "review": "Soft moving hem under the horizontal needle."
+      },
+      {
+        "name": "diagonal-blur",
+        "box": [
+          0,
+          719,
+          211,
+          940
+        ],
+        "area": 18521,
+        "sprite": "1521713f6575628732df9c37df7b8a01fbc6770d8cad500a72f899aa9dc5dcea",
+        "mask": "dd27156134a211b7440d36846f20bb61cdedf0ab057edfdb137c79227c02e379",
+        "review": "Pink trailing lobes fade into the white head streak."
+      },
+      {
+        "name": "vertical-blur",
+        "box": [
+          367,
+          790,
+          508,
+          1054
+        ],
+        "area": 18830,
+        "sprite": "6bb883977e3291b7312165e286643b08c65dce900ade08174f9c8c45b7bc40e2",
+        "mask": "2440c5cb6834d135c450dcb466f74144b1480ecd63e0e697ca348b9d297c5573",
+        "review": "Strongly translucent red trail over a sharp white head."
+      },
+      {
+        "name": "white-trail",
+        "box": [
+          540,
+          940,
+          669,
+          1375
+        ],
+        "area": 29187,
+        "sprite": "c95232b4e5624f78445147b54b0d10ec5051f1ffdadeec78ae0fd69096c31966",
+        "mask": "5caf957d5cfd6758e99b8f816e81576d3a00a24d887aae34200d27ef2ca17a38",
+        "review": "Faint pink cloth in a bright descending streak."
+      },
+      {
+        "name": "white-arc",
+        "box": [
+          338,
+          1344,
+          540,
+          1760
+        ],
+        "area": 10908,
+        "sprite": "bf183c3c7e44a68549eb4cbc516dbe5b060d39ddad3e88a1fe31b62373bd9970",
+        "mask": "56bdeb020e0023fe020d5ed8e4be3dde02a5154c51d1a379cf7cbbc708e33726",
+        "review": "White slash with a yellow edge. No cloth."
+      },
+      {
+        "name": "faint-tip",
+        "box": [
+          338,
+          1760,
+          672,
+          2048
+        ],
+        "area": 32139,
+        "sprite": "afead85528d7e4f0d20659eabb13fc8efefda715a8b8184ce67ef0982b679c03",
+        "mask": "3218a6a0d2aac8dbd4c312c10f8f84c3022413631b9d529e6b0a3b268ee41c03",
+        "review": "Brief traces of pink in a mostly white diagonal streak."
+      }
+    ]
+  },
+  {
+    "source": "Swamp Barnacle Cln/atlas0-original.png",
+    "rgba": "c28aae9b71addc6ebd4682ada0ad9fb3848cc1f42db363fc8da149a90796cca0",
+    "cases": [
+      {
+        "name": "electricity",
+        "box": [
+          1591,
+          20,
+          1760,
+          103
+        ],
+        "area": 5474,
+        "sprite": "d095b88035a8cafbc0c1f9a33818c4b84f0b815ab50cf8ebb87315a493551c35",
+        "mask": "e617cacc80b1ea12621d343720df6ffe7a3e380b87be939a7e5778f20de70424",
+        "review": "Pink lightning attached to a projectile. No cloth."
+      },
+      {
+        "name": "hanging",
+        "box": [
+          416,
+          314,
+          601,
+          506
+        ],
+        "area": 10065,
+        "sprite": "9442677ca3eb9b3cfddad73c503bce095995a5802dfac864d20cac5896bce926",
+        "mask": "19cfeccea8d84626673fb35e7c30e8a0b079669ad352cc8e6bab65170fd92858",
+        "review": "Fabric between the head, black limbs and diagonal needle."
+      },
+      {
+        "name": "caught",
+        "box": [
+          404,
+          517,
+          602,
+          737
+        ],
+        "area": 24617,
+        "sprite": "9d52591e4943aa0de0df0ba19a8b347389444e38e26ec7c89eec10781036e99b",
+        "mask": "b0513efd7b0c205d8650006bdbe79b49f06d771b5c4e7e54ff02548d0cbe7ea0",
+        "review": "Only the exposed strip below the claws belongs to the cloak."
+      },
+      {
+        "name": "electric-orb",
+        "box": [
+          1912,
+          735,
+          1984,
+          857
+        ],
+        "area": 4402,
+        "sprite": "ba75f8f08ca53a6533711d6ce65c5d41cf80063ac3cd9cdecaade8748502eb0f",
+        "mask": "e4df6ad1a21387371d194437b1e480852fd1272fd3b4fad5a19d3980ab512232",
+        "review": "Violet orb and lightning. No cloth."
+      }
+    ]
+  }
+]

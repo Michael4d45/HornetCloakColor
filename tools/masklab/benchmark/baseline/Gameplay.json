@@ -1,0 +1,214 @@
+{
+  "benchmark": "1424ff18485d3530edcfe094922682b50bca1284404be9b4d76ede4b07b79214",
+  "profile": "Gameplay",
+  "summary": {
+    "soft_iou": 0.8366618195569571,
+    "edge_mae": 32.897904408613044,
+    "soft_mae": 44.85267661039605,
+    "translucent_mae": 42.861811874070455,
+    "tint_mae": 0.7467683056472905,
+    "negative_spill_px": 0.0,
+    "negative_cases": 4,
+    "positive_cases": 14
+  },
+  "cases": {
+    "pink-streak": {
+      "soft_iou": null,
+      "added": 0,
+      "removed": 0,
+      "edge_mae": null,
+      "soft_mae": null,
+      "translucent_mae": null,
+      "tint_mae": 0.0,
+      "peak_tint_error": 0.0,
+      "spill_weight_px": 0.0
+    },
+    "tendril-crossing": {
+      "soft_iou": 0.8874757667688609,
+      "added": 23,
+      "removed": 96,
+      "edge_mae": 20.971609886439545,
+      "soft_mae": 31.5,
+      "translucent_mae": 2.881720430107527,
+      "tint_mae": 1.089910864830017,
+      "peak_tint_error": 49.976470947265625,
+      "spill_weight_px": 66.62352941176471
+    },
+    "clean-folds": {
+      "soft_iou": 0.9934065679539129,
+      "added": 14,
+      "removed": 10,
+      "edge_mae": 2.3070688878883385,
+      "soft_mae": 14.833333333333334,
+      "translucent_mae": 7.286885245901639,
+      "tint_mae": 0.010511489585042,
+      "peak_tint_error": 10.800000190734863,
+      "spill_weight_px": 2.9686274509803923
+    },
+    "tendril-wrap": {
+      "soft_iou": 0.9305310513182653,
+      "added": 19,
+      "removed": 63,
+      "edge_mae": 17.505727376861397,
+      "soft_mae": 24.704819277108435,
+      "translucent_mae": 15.594594594594595,
+      "tint_mae": 0.4765760600566864,
+      "peak_tint_error": 81.8823471069336,
+      "spill_weight_px": 38.32156862745098
+    },
+    "creature-contact": {
+      "soft_iou": 0.8208187176154271,
+      "added": 0,
+      "removed": 468,
+      "edge_mae": 35.747552654998515,
+      "soft_mae": 30.685920577617328,
+      "translucent_mae": 40.6793893129771,
+      "tint_mae": 0.03633672371506691,
+      "peak_tint_error": 43.19999694824219,
+      "spill_weight_px": 3.3333333333333335
+    },
+    "narrow-fold": {
+      "soft_iou": 0.7645544066351873,
+      "added": 0,
+      "removed": 680,
+      "edge_mae": 57.84933831014591,
+      "soft_mae": 47.37697516930022,
+      "translucent_mae": 96.92239467849224,
+      "tint_mae": 0.062181368470191956,
+      "peak_tint_error": 30.599998474121094,
+      "spill_weight_px": 1.1098039215686275
+    },
+    "blurred-hem": {
+      "soft_iou": 0.8768775038178857,
+      "added": 8,
+      "removed": 553,
+      "edge_mae": 44.89664718548139,
+      "soft_mae": 45.43089430894309,
+      "translucent_mae": 69.70912547528518,
+      "tint_mae": 0.0998326912522316,
+      "peak_tint_error": 19.195016860961914,
+      "spill_weight_px": 14.384313725490196
+    },
+    "needle-crossing": {
+      "soft_iou": 0.8877417687769957,
+      "added": 1,
+      "removed": 304,
+      "edge_mae": 28.35123966942149,
+      "soft_mae": 49.14179104477612,
+      "translucent_mae": 71.87919463087249,
+      "tint_mae": 0.06290966272354126,
+      "peak_tint_error": 8.859237670898438,
+      "spill_weight_px": 2.23921568627451
+    },
+    "whip-turn": {
+      "soft_iou": 0.8756100493055622,
+      "added": 3,
+      "removed": 579,
+      "edge_mae": 58.329531568228106,
+      "soft_mae": 89.51632047477744,
+      "translucent_mae": 96.54051282051282,
+      "tint_mae": 0.12361374497413635,
+      "peak_tint_error": 18.536470413208008,
+      "spill_weight_px": 6.952941176470588
+    },
+    "diagonal-blur": {
+      "soft_iou": 0.6914754252629337,
+      "added": 60,
+      "removed": 1594,
+      "edge_mae": 37.499908875523964,
+      "soft_mae": 46.103969754253306,
+      "translucent_mae": 33.15066710055321,
+      "tint_mae": 8.662128448486328,
+      "peak_tint_error": 155.44705200195312,
+      "spill_weight_px": 19.811764705882354
+    },
+    "vertical-blur": {
+      "soft_iou": 0.7911678642026952,
+      "added": 80,
+      "removed": 1243,
+      "edge_mae": 90.2727576974565,
+      "soft_mae": 112.88870431893687,
+      "translucent_mae": 99.62190175754844,
+      "tint_mae": 1.482591152191162,
+      "peak_tint_error": 85.3660888671875,
+      "spill_weight_px": 82.36470588235294
+    },
+    "white-trail": {
+      "soft_iou": 0.6749039845646456,
+      "added": 24,
+      "removed": 357,
+      "edge_mae": 27.87362838332114,
+      "soft_mae": 41.77450980392157,
+      "translucent_mae": 31.95067155067155,
+      "tint_mae": 0.6067795753479004,
+      "peak_tint_error": 51.87321853637695,
+      "spill_weight_px": 1.231372549019608
+    },
+    "white-arc": {
+      "soft_iou": null,
+      "added": 0,
+      "removed": 0,
+      "edge_mae": null,
+      "soft_mae": null,
+      "translucent_mae": null,
+      "tint_mae": 0.0,
+      "peak_tint_error": 0.0,
+      "spill_weight_px": 0.0
+    },
+    "faint-tip": {
+      "soft_iou": 0.5757500598307335,
+      "added": 11,
+      "removed": 306,
+      "edge_mae": 33.55589704187476,
+      "soft_mae": 48.1513353115727,
+      "translucent_mae": 25.985488126649077,
+      "tint_mae": 0.6844587326049805,
+      "peak_tint_error": 132.96707153320312,
+      "spill_weight_px": 4.596078431372549
+    },
+    "electricity": {
+      "soft_iou": null,
+      "added": 0,
+      "removed": 0,
+      "edge_mae": null,
+      "soft_mae": null,
+      "translucent_mae": null,
+      "tint_mae": 0.0,
+      "peak_tint_error": 0.0,
+      "spill_weight_px": 0.0
+    },
+    "hanging": {
+      "soft_iou": 0.9949574777439348,
+      "added": 0,
+      "removed": 0,
+      "edge_mae": 1.1830238726790452,
+      "soft_mae": 10.969924812030076,
+      "translucent_mae": 0.016666666666666666,
+      "tint_mae": 0.005809125490486622,
+      "peak_tint_error": 3.141176462173462,
+      "spill_weight_px": 2.9647058823529413
+    },
+    "caught": {
+      "soft_iou": 0.947994830000359,
+      "added": 37,
+      "removed": 21,
+      "edge_mae": 4.22673031026253,
+      "soft_mae": 34.85897435897436,
+      "translucent_mae": 7.846153846153846,
+      "tint_mae": 0.03818986192345619,
+      "peak_tint_error": 34.87058639526367,
+      "spill_weight_px": 43.72941176470588
+    },
+    "electric-orb": {
+      "soft_iou": null,
+      "added": 0,
+      "removed": 0,
+      "edge_mae": null,
+      "soft_mae": null,
+      "translucent_mae": null,
+      "tint_mae": 0.0,
+      "peak_tint_error": 0.0,
+      "spill_weight_px": 0.0
+    }
+  }
+}

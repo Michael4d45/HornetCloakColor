@@ -44,6 +44,10 @@ To let custom username colors take priority over team colors, create `HornetCloa
 }
 ```
 
+## Authoring masks
+
+[Mask Lab](tools/masklab/README.md) trains local profiles from exported sheets and their masks. Use it to draft a new mask or review the largest differences on an existing sheet. Use [Animation review](tools/masklab/README.md#animation-consistency) to inspect recolored clips and find sudden changes between frames. The tool is optional and runs outside the game.
+
 ## Building from source
 
 The release includes compiled shaders. After changing the shader, follow the [Unity CLI shader build guide](https://github.com/Michael4d45/HornetCloakColor/blob/main/Shaders/README.md) to generate the Windows, Linux, and macOS bundles before packaging. See [Running the tests](https://github.com/Michael4d45/HornetCloakColor/blob/main/HornetCloakColor.Tests/README.md) for game and SSMP verification.

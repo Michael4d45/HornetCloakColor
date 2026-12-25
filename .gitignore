@@ -46,3 +46,9 @@ mono_crash.*
 
 # textures
 CloakMasks/*/*-original.png
+
+# Local Mask Lab profiles and reviews
+/.masklab/
+/.venv/
+/.ruff_cache/
+__pycache__/
