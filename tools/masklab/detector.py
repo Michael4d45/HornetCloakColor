@@ -368,6 +368,7 @@ def rank(source, rgba, mask, *, target=None, index=INDEX, sheets=SHEETS):
     with np.load(target, allow_pickle=False) as archive:
         if (
             "version" not in archive
+            or "holdout" not in archive
             or int(archive["version"]) != VERSION
             or str(archive["holdout"]) != Holdout().version
         ):

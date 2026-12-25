@@ -79,12 +79,30 @@ def save_npz(target, **data):
         tmp_path.unlink(missing_ok=True)
 
 
-def load_pack_pair(prior, refit, samples, prior_versions, incompatible_msg, mismatch_msg):
+GUARD_KEY_PREFIXES = ("prior_", "anchor_", "ink_", "spill_", "coverage_")
+
+
+def _has_guard_keys(names):
+    return any(name.startswith(GUARD_KEY_PREFIXES) for name in names)
+
+
+def load_pack_pair(
+    prior,
+    refit,
+    samples,
+    prior_versions,
+    incompatible_msg,
+    mismatch_msg,
+    *,
+    allow_guarded_prior=True,
+):
     """Load and validate a (prior, refit) profile pair for guarded packing."""
     with np.load(prior, allow_pickle=False) as old, np.load(refit, allow_pickle=False) as new:
         if (
             int(old["version"]) not in prior_versions
             or int(new["version"]) != 7
+            or (not allow_guarded_prior and _has_guard_keys(old.files))
+            or _has_guard_keys(new.files)
             or old["holdout"] != new["holdout"]
         ):
             raise ValueError(incompatible_msg)
@@ -103,8 +121,9 @@ def pack(prior, refit, target, samples):
         refit,
         samples,
         (7,),
-        "An ink update requires two compatible version 7 profiles.",
+        "An ink update requires two plain version 7 profiles.",
         "The ink examples must cover exactly the changed training sheets.",
+        allow_guarded_prior=False,
     )
     if not np.array_equal(old["motion_model"], data["motion_model"]):
         raise ValueError("A motion model change requires a full rebuild.")

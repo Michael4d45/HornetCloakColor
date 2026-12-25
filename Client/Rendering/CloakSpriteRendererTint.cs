@@ -268,7 +268,10 @@ namespace HornetCloakColor.Client
         private void Restore()
         {
             if (!_applied || _renderer == null) return;
-            if (_originalMaterial != null && ReferenceEquals(_renderer.sharedMaterial, _clonedMaterial))
+            var current = _renderer.sharedMaterial;
+            if (_originalMaterial != null &&
+                (ReferenceEquals(current, _clonedMaterial) ||
+                 (current != null && IsCloakCloneName(current.name))))
                 _renderer.sharedMaterial = _originalMaterial;
             _applied = false;
         }

@@ -99,3 +99,12 @@ class InkUpdateTests(unittest.TestCase):
                     for fn in (pixel, edge):
                         np.testing.assert_array_equal(fn.call_args.args[0], [[expected]])
             self.assertEqual(targets, ink_update.fit([samples["other"]]))
+
+            # Guarded v7 prior or refit must be rejected so guard arrays are never silently dropped.
+            guarded_prior = target.parent / "guarded-prior.npz"
+            with np.load(prior, allow_pickle=False) as saved:
+                np.savez(guarded_prior, **{k: saved[k] for k in saved.files}, anchor_model="")
+            with self.assertRaisesRegex(ValueError, "plain version 7"):
+                ink_update.pack(guarded_prior, refit, target.parent / "repacked-prior.npz", samples)
+            with self.assertRaisesRegex(ValueError, "plain version 7"):
+                ink_update.pack(prior, target, target.parent / "repacked-refit.npz", samples)

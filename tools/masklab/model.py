@@ -207,7 +207,7 @@ def pack_reviewed_ink(prior, refit, target, previous_masks):
 
 
 def pack_reviewed_spill(prior, refit, target, previous_masks):
-    """Add reviewed speck protection to a version 5 ink profile."""
+    """Add reviewed speck protection to a version 7 profile."""
     _pack_reviewed(prior, refit, target, previous_masks, spill_update.pack)
 
 
