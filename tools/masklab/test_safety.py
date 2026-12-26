@@ -283,7 +283,9 @@ class IdenticalSheetTests(unittest.TestCase):
 
     def test_copies_match_separate_audits(self):
         other = self.mask.copy()
-        other[10:20] = 128
+        other[10:20, 12:56] = 128
+        padding = self.mask.copy()
+        padding[0, 0] = 9
         hidden = self.art.copy()
         hidden[0, 0, 0] = 1
         recolored = self.art.copy()
@@ -294,6 +296,7 @@ class IdenticalSheetTests(unittest.TestCase):
             self.sheet("a1"),
             self.sheet("a2"),
             self.sheet("a3"),
+            self.sheet("a3b", mask=padding),  # saved mask differs only under zero alpha
             self.sheet("a4", mask=other),  # same artwork, different saved mask
             self.sheet("a5", mask=np.zeros_like(other)),  # same artwork, not labelled
             self.sheet("a6", mask=other),
@@ -303,19 +306,23 @@ class IdenticalSheetTests(unittest.TestCase):
         # The previous profile holds the copied sheet out as training data. The candidate does not.
         previous = self.root / "previous" / "Example.npz"
         candidate = self.root / "candidate" / "Example.npz"
-        model.build(previous, [paths[2], paths[8]], lambda _: None)
+        model.build(previous, [paths[2], paths[9]], lambda _: None)
         self.build_regressed(candidate)
         separate = [self.audit([p], previous, candidate) for p in paths]
         with patch.object(safety, "review", wraps=model.review) as review:
             result = self.audit(paths, previous, candidate)
         self.assertEqual(result["sheets"], [row for r in separate for row in r["sheets"]])
-        labelled = [str(p.resolve()) for p in paths if p != paths[6]]
+        labelled = [str(p.resolve()) for p in paths if p != paths[7]]
         self.assertEqual([row["source"] for row in result["sheets"]], labelled)
         self.assertEqual(result["worse_sprites"], sum(r["worse_sprites"] for r in separate))
         self.assertEqual(result["worse_sprites"], len(labelled))
         # Only a2, a3 and a6 match the sheet checked before them. The unlabelled a5 is skipped.
         checked = [Path(c.args[1]).name[:2] for c in review.call_args_list]
-        self.assertEqual(sorted(checked), sorted(["a1", "a4", "b1", "c1", "d1", "e1"] * 2))
+        self.assertEqual(sorted(checked), sorted(["a1", "a3", "a4", "b1", "c1", "d1", "e1"] * 2))
+        for call in review.call_args_list:
+            self.assertEqual(call.kwargs.keys(), {"pair", "proposal_only"})  # same settings as Predict
+            for given, saved in zip(call.kwargs["pair"], model.read_pair(call.args[1])):
+                np.testing.assert_array_equal(given, saved)
 
     def test_animation_flags_come_from_the_frames_of_each_copy(self):
         a, b = self.sheet("a"), self.sheet("b")
@@ -347,6 +354,13 @@ class IdenticalSheetTests(unittest.TestCase):
             result = self.audit([a, b, blank])
         self.assertEqual([Path(r["source"]).name for r in result["sheets"]], [a.name, b.name])
         self.assertEqual({f["clip"] for f in result["new_flags"]}, {b.name, blank.name})
+        self.index.write_text(json.dumps({"clips": clips, "sizes": {b.name: [1, 1]}}))
+        with (
+            patch.object(safety, "training_paths", return_value=[]),
+            patch.object(safety, "review", side_effect=review),
+            self.assertRaisesRegex(ValueError, "Outdated animation index"),
+        ):
+            self.audit([a, b, blank])
 
     def test_broken_copy_still_blocks_validation(self):
         copies = [self.sheet(name) for name in "abc"]

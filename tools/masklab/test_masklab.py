@@ -3,11 +3,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import colors
 import numpy as np
 from feedback import identity
 from model import (
     build,
     compare,
+    edge_errors,
     features,
     fingerprint,
     mask_path,
@@ -99,8 +101,18 @@ class MaskLabTests(unittest.TestCase):
             for name in ("proposal", "unfiltered", "old", "rgba"):
                 np.testing.assert_array_equal(getattr(fast, name), getattr(full, name))
             self.assertEqual(fast.held_out, full.held_out)
-            self.assertTrue(full.tiles)
             self.assertIsNone(fast.color_checks)
+            visible = full.rgba[:, :, 3] > 0
+            self.assertEqual(full.tiles, review_tiles(full.old, full.proposal, visible))
+            self.assertEqual(
+                full.filtered_tiles, review_tiles(full.unfiltered, full.proposal, visible)
+            )
+            self.assertEqual(full.baseline, compare(full.old, full.unfiltered, visible))
+            self.assertEqual(full.errors, edge_errors(full.old, full.proposal, full.rgba[:, :, 3]))
+            self.assertEqual(full.tint_tiles, tint_tiles(full.rgba, full.old, full.proposal))
+            self.assertEqual(
+                full.color_checks, colors.rank(full.rgba, full.old, full.proposal)
+            )
 
     def test_duplicate_holdout_and_unseen_sheet(self):
         alias = self.pair("alias")

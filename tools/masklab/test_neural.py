@@ -174,8 +174,11 @@ class NeuralTests(unittest.TestCase):
         self.assertIsNotNone(res.baseline)
         self.assertEqual(int(res.proposal[64:84, 60:84].sum()), 0)
 
-        # Leaving out the rankings must not change the mask.
-        full = model.review(v8_res, s1, progress=lambda _: None)
+        # The base model must see the saved mask, and leaving out the rankings must not change the result.
+        with patch.object(model, "_review_core", wraps=model._review_core) as core:
+            full = model.review(v8_res, s1, progress=lambda _: None)
+        self.assertEqual(core.call_count, 2)
+        np.testing.assert_array_equal(core.call_args.kwargs["pair"][1], full.old)
         fast = model.review(
             v8_res, s1, progress=lambda _: None, pair=model.read_pair(s1), proposal_only=True
         )
