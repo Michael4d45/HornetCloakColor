@@ -16,9 +16,8 @@ echo "9d089da7f4c50d1b2cb269b0ea2590e9aac3d6c552de8383c3fbbe6c1c1ac699  $work/ss
 unzip -p "$work/ssmp.zip" SSMP.dll > "$work/SSMP.dll"
 
 args=(-c Release -p:SilksongPluginsFolder= -p:SSMPDll="$work/SSMP.dll")
-dotnet test HornetCloakColor.sln "${args[@]}" -p:SkipThunderstorePack=true
+dotnet test HornetCloakColor.sln "${args[@]}"
 dotnet run -c Release --project HornetCloakColor.Tests/Headless
-dotnet build HornetCloakColor.csproj "${args[@]}"
 
 file="Michael4d45-HornetCloakColor-$version.zip"
 zip="thunderstore/dist/$file"
