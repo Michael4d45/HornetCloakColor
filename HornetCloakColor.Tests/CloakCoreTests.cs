@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using HornetCloakColor.Client;
 using HornetCloakColor.Interop;
 using HornetCloakColor.Protocol;
@@ -161,6 +162,23 @@ namespace HornetCloakColor.Tests
 
             Assert.Equal("tex", CloakDiskNames.SanitizeFileStem(".."));
             Assert.Equal("tex", CloakDiskNames.SanitizeFileStem(""));
+        }
+
+        private sealed class InventoryWideMap { }
+
+        private sealed class UnloadableTypeAssembly : Assembly
+        {
+            public override Type? GetType(string name) => throw new FileNotFoundException();
+        }
+
+        [Fact]
+        public void WideMapLookup_FallsBackWhenTheGameAssemblyLacksTheType()
+        {
+            var assembly = typeof(string).Assembly;
+            Assert.Null(assembly.GetType(nameof(InventoryWideMap)));
+            // Installed-game tests may have the real type loaded too, so only the name is certain.
+            Assert.Equal(nameof(InventoryWideMap), MapMaskHarmonyPatcher.FindWideMapType(assembly)?.Name);
+            Assert.Equal(nameof(InventoryWideMap), MapMaskHarmonyPatcher.FindWideMapType(new UnloadableTypeAssembly())?.Name);
         }
 
         [Fact]

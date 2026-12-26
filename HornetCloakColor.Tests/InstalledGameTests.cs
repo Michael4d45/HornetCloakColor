@@ -163,7 +163,9 @@ namespace HornetCloakColor.Tests
             Assert.NotNull(hero.GetEvent("OnHeroInstanceSet", BindingFlags.Public | BindingFlags.Static));
             Assert.NotNull(game.GetType("GameMap", true)!.GetMethod("PositionCompassAndCorpse"));
 
+            // If the type leaves Assembly-CSharp, the hook still works through the slow all-assembly lookup.
             var wideMap = game.GetType("InventoryWideMap", true)!;
+            Assert.Same(wideMap, MapMaskHarmonyPatcher.FindWideMapType(game));
             Assert.NotNull(wideMap.GetMethod("UpdatePositions"));
             var transform = context.Open("UnityEngine.CoreModule").GetType("UnityEngine.Transform", true);
             Assert.Equal(transform, MapMaskHarmonyPatcher.FindCompassField(wideMap)?.FieldType);
