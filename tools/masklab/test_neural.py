@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import model
 import neural
@@ -52,6 +53,140 @@ class NeuralTests(unittest.TestCase):
         )
         np.testing.assert_array_equal(pred, prior)
         np.testing.assert_allclose(std, 0.0, atol=1e-5)
+
+    def _use_small_tiles(self):
+        for name, value in (("TILE_SIZE", 64), ("TILE_STRIDE", 48)):
+            patcher = patch.object(neural, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _strip(self, tiles):
+        """One row of tiles at x = 0, 48, 96...: an empty sheet, art to paste, and an empty prior."""
+        self._use_small_tiles()
+        shape = (64, 64 + 48 * (tiles - 1), 4)
+        art = np.random.default_rng(11).integers(40, 220, shape, dtype=np.uint8)
+        art[:, :, 3] = 255
+        return np.zeros_like(art), art, np.zeros(shape[:2], np.uint8)
+
+    def _net(self, seed=3, residual=True):
+        """An untrained network with visible corrections, so folds and flips disagree."""
+        neural.torch.manual_seed(seed)
+        channels = neural.RESIDUAL_CHANNELS if residual else neural.BASE_CHANNELS
+        net = neural.CloakUNet(channels, base=8, residual=residual)
+        neural.nn.init.normal_(net.head.weight, std=0.02)
+        return net.eval()
+
+    def _predict(self, models, rgba, prior, **kwargs):
+        """Return the prediction and the size of each batch the first network received."""
+        sizes = []
+        hook = models[0].register_forward_hook(lambda _m, args, _out: sizes.append(len(args[0])))
+        kwargs = {"dev": neural.torch.device("cpu"), "tta": False, **kwargs}
+        try:
+            return neural.predict_models(models, rgba, prior=prior, **kwargs), sizes
+        finally:
+            hook.remove()
+
+    def test_votes_reduce_to_the_same_bytes_as_a_stack(self):
+        rng = np.random.default_rng(5)
+        for count in (1, 3, 4, 5, 20):
+            stack = rng.random((count, 2, 64, 64), dtype=np.float32)
+            stack[:, 1] = stack[:1, 1] + rng.normal(0, 1e-6, (count, 64, 64))  # near agreement
+            self.assertIsNone(neural._vote_stats(list(stack.copy()), False)[1])
+            mean, var = neural._vote_stats(list(stack.copy()), True)
+            self.assertEqual(mean.tobytes(), stack.mean(axis=0).tobytes(), count)
+            self.assertEqual(var.tobytes(), stack.var(axis=0).tobytes(), count)
+
+    def test_tiles_with_only_rejected_sprites_do_not_run(self):
+        rgba, art, prior = self._strip(7)
+        net = self._net()
+        rgba[10:40, 5:25] = art[10:40, 5:25]  # tile 0, rejected
+        rgba[10:40, 325:345] = art[10:40, 325:345]  # tile 6, kept
+        prior[20:30, 330:340] = 180
+        # The two visible tiles share a CPU batch, which must keep its size and slots.
+        mask, sizes = self._predict([net], rgba, prior)
+        self.assertEqual(sizes, [2])
+        self.assertFalse(mask[:, :288].any())
+        self.assertTrue(mask[:, 288:].any())
+
+        rgba[10:40, 70:90] = art[10:40, 70:90]  # tile 1, rejected
+        mask, sizes = self._predict([net], rgba, prior)
+        self.assertEqual(sizes, [1])  # tiles 0 and 1 are dropped together
+        self.assertFalse(mask[:, :288].any())
+        self.assertTrue(mask[:, 288:].any())
+
+        mask, sizes = self._predict([net], rgba, np.zeros_like(prior))
+        self.assertEqual(sizes, [])
+        self.assertFalse(mask.any())
+
+        # A standalone profile has no prior to reject anything.
+        mask, sizes = self._predict([self._net(residual=False)], rgba, None)
+        self.assertEqual(sizes, [2, 1])
+        self.assertTrue(mask[10:40, 5:25].any())
+
+    def test_cpu_keeps_tiles_in_their_original_pairs(self):
+        rgba, art, prior = self._strip(4)
+        for x in (5, 70, 118, 180):  # one sprite in each tile; the outer two are rejected
+            rgba[10:40, x : x + 20] = art[10:40, x : x + 20]
+        prior[20:30, 75:85] = prior[20:30, 123:133] = 180
+        models = [self._net()]
+        mask, sizes = self._predict(models, rgba, prior)
+        self.assertEqual(sizes, [2, 2])  # one batch would move tiles 1 and 2 to other slots
+        (full, _), _ = self._predict(models, rgba, prior, return_std=True)
+        self.assertEqual(mask.tobytes(), full.tobytes())
+
+    def test_skipped_tiles_do_not_change_live_pixels_in_an_overlap(self):
+        rgba, art, prior = self._strip(7)
+        # Rejected art everywhere, except one kept sprite where tiles 2 and 3 overlap (x 144-160).
+        rgba[:] = art
+        rgba[9:51, 145:159] = 0
+        rgba[10:50, 146:158] = art[10:50, 146:158]
+        prior[20:40, 148:156] = 140
+        models = [self._net(1), self._net(2)]
+        for kwargs in ({}, {"tta": True}, {"conf_tau": None}):
+            mask, sizes = self._predict(models, rgba, prior, **kwargs)
+            # The spread needs every visible tile, so this is the reference without skipping.
+            (full, _), all_sizes = self._predict(models, rgba, prior, return_std=True, **kwargs)
+            self.assertEqual(4 * len(sizes), len(all_sizes))
+            self.assertEqual(mask.tobytes(), full.tobytes())
+            self.assertFalse(np.array_equal(mask, prior))
+
+    def test_sprites_touching_at_a_corner_stay_one_island(self):
+        rgba, art, prior = self._strip(3)
+        rgba[10:30, 10:50] = art[10:30, 10:50]
+        rgba[30:50, 50:150] = art[30:50, 50:150]
+        prior[15:25, 15:35] = 180
+        mask, sizes = self._predict([self._net()], rgba, prior)
+        self.assertEqual(sizes, [2, 1])
+        self.assertTrue(mask[30:50, 120:150].any())
+        rgba[30:50, 50] = 0
+        mask, sizes = self._predict([self._net()], rgba, prior)
+        self.assertEqual(sizes, [2])
+        self.assertFalse(mask[:, 50:].any())
+
+    def test_requested_spread_covers_rejected_sprites(self):
+        rgba, art, prior = self._strip(1)
+        rgba[10:40, 5:25] = art[10:40, 5:25]
+        (mask, std), sizes = self._predict(
+            [self._net(1), self._net(2)], rgba, prior, return_std=True
+        )
+        self.assertEqual(sizes, [1])
+        self.assertFalse(mask.any())
+        self.assertTrue(std[10:40, 5:25].any())
+        self.assertFalse(std[rgba[:, :, 3] == 0].any())
+
+    @unittest.skipUnless(neural.AVAILABLE and neural.torch.cuda.is_available(), "Needs CUDA")
+    def test_cuda_packs_live_tiles_into_batches_of_the_original_size(self):
+        rgba, art, prior = self._strip(19)
+        rgba[:] = art
+        rgba[:, ::20] = 0  # separate sprites; all 19 tiles stay visible, as 8 + 8 + 3
+        for x in (110, 510, 910):
+            prior[20:40, x : x + 5] = 160
+        dev = neural.torch.device("cuda")
+        models = [self._net().to(dev)]
+        mask, sizes = self._predict(models, rgba, prior, dev=dev)
+        (full, _), all_sizes = self._predict(models, rgba, prior, dev=dev, return_std=True)
+        self.assertEqual((sizes, all_sizes), ([8, 3], [8, 8, 3]))
+        self.assertEqual(mask.tobytes(), full.tobytes())
 
     def test_build_and_review_version8_round_trip(self):
         s1, rgba1, _ = self._make_sheet("a", 0)
