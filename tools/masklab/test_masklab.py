@@ -6,6 +6,8 @@ from unittest.mock import patch
 import numpy as np
 from feedback import identity
 from model import (
+    TILE,
+    _rank_tiles,
     build,
     compare,
     features,
@@ -162,6 +164,48 @@ class MaskLabTests(unittest.TestCase):
         )
         self.assertEqual(review_tiles(old, new, visible), [(128, 0), (256, 0), (0, 0)])
         self.assertEqual(review_tiles(None, new, visible)[0], (0, 0))
+
+    def test_tile_ranking_sums_partial_tiles_and_keeps_tie_order(self):
+        scores = np.full((TILE + 2, 2 * TILE + 3), 255, np.uint8)
+        # Full tiles exceed 16 bits. Equal tiles stay in reading order.
+        self.assertEqual(
+            _rank_tiles(scores), [(0, 0), (128, 0), (256, 0), (0, 128), (128, 128), (256, 128)]
+        )
+        scores[:] = 0
+        scores[0, 256] = scores[129, 0] = scores[129, 130] = 9
+        scores[5, 5] = 10
+        self.assertEqual(_rank_tiles(scores), [(0, 0), (256, 0), (0, 128), (128, 128)])
+        self.assertEqual(_rank_tiles(np.ones((1, 1), np.uint8)), [(0, 0)])
+        for shape in ((0, 0), (0, 5), (5, 0), (3, 3)):
+            self.assertEqual(_rank_tiles(np.zeros(shape, np.uint8)), [])
+
+    def test_tint_ranking_matches_whole_sheet_scores(self):
+        rng = np.random.default_rng(7)
+        shape = 2 * TILE + 5, 3 * TILE + 1
+        rgba = rng.integers(0, 256, (*shape, 4), np.uint8)
+        old = rng.integers(0, 256, shape, np.uint8)
+        for density in (0.0005, 0.1, 0.5, 0.9, 1):
+            with self.subTest(density=density):
+                pred = np.where(rng.random(shape) < density, 255 - old, old)
+                delta = np.maximum(old, pred) - np.minimum(old, pred)
+                impact = np.abs(tint_delta(rgba)).max(axis=2)
+                sums = {}
+                for (y, x), score in np.ndenumerate(np.rint(delta * impact / 255)):
+                    tile = x // TILE * TILE, y // TILE * TILE
+                    sums[tile] = sums.get(tile, 0) + int(score)
+                order = sorted(sums, key=lambda t: (-sums[t], t[1], t[0]))
+                self.assertEqual(tint_tiles(rgba, old, pred), [t for t in order if sums[t]])
+
+    def test_tint_ranking_rounds_each_pixel_before_summing(self):
+        rgba = np.full((4, 2 * TILE, 4), [255, 0, 0, 127], np.uint8)
+        rgba[:, TILE:, 3] = 128
+        old = np.zeros(rgba.shape[:2], np.uint8)
+        # Pure red changes by its alpha, so one mask step scores just under or over a half.
+        for step in (1, 16):
+            with self.subTest(step=step):
+                pred = old.copy()
+                pred[:, ::step] = 1
+                self.assertEqual(tint_tiles(rgba, old, pred), [(TILE, 0)])
 
     def test_tint_ranking_uses_color_and_source_alpha(self):
         rgba = np.full((130, 260, 4), [255, 0, 0, 255], np.uint8)
