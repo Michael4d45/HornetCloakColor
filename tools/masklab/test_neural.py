@@ -136,17 +136,20 @@ class NeuralTests(unittest.TestCase):
 
     def test_skipped_tiles_do_not_change_live_pixels_in_an_overlap(self):
         rgba, art, prior = self._strip(7)
-        # Rejected art everywhere, except one kept sprite where tiles 2 and 3 overlap (x 144-160).
+        # Rejected art everywhere, except one kept sprite where tiles 1 and 2 overlap (x 96-112).
+        # They sit in different CPU pairs. The sprite is faint and barely kept, so any stricter
+        # cut-off on opacity or the prior drops it.
         rgba[:] = art
-        rgba[9:51, 145:159] = 0
-        rgba[10:50, 146:158] = art[10:50, 146:158]
-        prior[20:40, 148:156] = 140
+        rgba[9:51, 97:111] = 0
+        rgba[10:50, 98:110] = art[10:50, 98:110]
+        rgba[10:50, 98:110, 3] = 90
+        prior[20:40, 100:108] = 1
         models = [self._net(1), self._net(2)]
         for kwargs in ({}, {"tta": True}, {"conf_tau": None}):
             mask, sizes = self._predict(models, rgba, prior, **kwargs)
             # The spread needs every visible tile, so this is the reference without skipping.
             (full, _), all_sizes = self._predict(models, rgba, prior, return_std=True, **kwargs)
-            self.assertEqual(4 * len(sizes), len(all_sizes))
+            self.assertEqual(2 * len(sizes), len(all_sizes))
             self.assertEqual(mask.tobytes(), full.tobytes())
             self.assertFalse(np.array_equal(mask, prior))
 
