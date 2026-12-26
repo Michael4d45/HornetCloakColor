@@ -492,6 +492,28 @@ def _forward_tta_stack(model: CloakUNet, x_t: torch.Tensor, use_amp: bool, amp_d
     return outs
 
 
+def _vote_stats(votes: list[np.ndarray], need_std: bool):
+    """Mean and variance across votes, overwriting them.
+
+    Same bytes as stacking the votes and calling mean/var on axis 0, without two extra copies of
+    all votes (170 MB each on CUDA).
+    """
+    count = np.float32(len(votes))
+    mean = votes[0].copy()
+    for vote in votes[1:]:
+        mean += vote
+    mean /= count
+    if not need_std:
+        return mean, None
+    var = np.zeros_like(mean)
+    for vote in votes:
+        vote -= mean
+        vote *= vote
+        var += vote
+    var /= count
+    return mean, var
+
+
 def predict_models(
     models: list[CloakUNet],
     rgba: np.ndarray,
@@ -536,15 +558,37 @@ def predict_models(
             if alpha[y0:y1, x0:x1].any():
                 active_tiles.append((y0, y1, x0, x1))
 
+    # Preserve zero-spill on connected sprite islands the prior rejected entirely.
+    live = alpha > 0
+    if prior is not None:
+        for roi, isl, _ in islands(rgba):
+            if not (prior[roi][isl] > 0).any():
+                live[roi][isl] = False
+    # A tile without live pixels cannot change the mask, but the spread covers all visible art.
+    needed = alpha if return_std else live
+
+    # Skip those tiles without changing how the others round. That depends on the batch size and,
+    # on the CPU, on the slot too: CUDA packs the kept tiles into batches padded to the size they
+    # had, the CPU only drops whole batches.
     batch_limit = 8 if dev.type == "cuda" else 2
+    full = len(active_tiles) - len(active_tiles) % batch_limit
+    batches = []
+    for tiles in (active_tiles[:full], active_tiles[full:]):
+        size = min(batch_limit, len(tiles))
+        if dev.type == "cuda":
+            tiles = [t for t in tiles if needed[t[0] : t[1], t[2] : t[3]].any()]
+        for start in range(0, len(tiles), batch_limit):
+            chunk = tiles[start : start + batch_limit]
+            if any(needed[y0:y1, x0:x1].any() for y0, y1, x0, x1 in chunk):
+                batches.append((chunk, size))
+
     with torch.inference_mode():
-        for start in range(0, len(active_tiles), batch_limit):
+        for done, (chunk, size) in enumerate(batches):
             if progress:
-                progress(f"Predicting (U-Net)   {start / max(1, len(active_tiles)):.0%}")
-            chunk = active_tiles[start : start + batch_limit]
-            raw = np.zeros((len(chunk), 4, TILE_SIZE, TILE_SIZE), dtype=np.uint8)
+                progress(f"Predicting (U-Net)   {done / len(batches):.0%}")
+            raw = np.zeros((size, 4, TILE_SIZE, TILE_SIZE), dtype=np.uint8)
             raw_p = (
-                np.zeros((len(chunk), 1, TILE_SIZE, TILE_SIZE), dtype=np.uint8)
+                np.zeros((size, 1, TILE_SIZE, TILE_SIZE), dtype=np.uint8)
                 if prior is not None
                 else None
             )
@@ -558,9 +602,7 @@ def predict_models(
             for m in models:
                 preds_all.extend(_forward_tta_stack(m, x_t, use_amp, amp_dtype, tta))
 
-            stack = np.stack(preds_all, axis=0)  # (M*TTA) x B x T x T
-            mean_p = stack.mean(axis=0)
-            var_p = stack.var(axis=0) if need_std else None
+            mean_p, var_p = _vote_stats(preds_all, need_std)
 
             for bi, (y0, y1, x0, x1) in enumerate(chunk):
                 th, tw = y1 - y0, x1 - x0
@@ -586,10 +628,7 @@ def predict_models(
         if conf_tau is not None and std is not None:
             gate = np.clip(1.0 - std / float(conf_tau), 0.0, 1.0)
             prob = prior_f + gate * (prob - prior_f)
-        # Preserve zero-spill on connected sprite islands the prior rejected entirely.
-        for roi, isl, _ in islands(rgba):
-            if not (prior[roi][isl] > 0).any():
-                prob[roi][isl] = 0.0
+        prob[~live] = 0.0
 
     prob[prob < (1.5 / 255.0)] = 0.0
     prob[prob > (253.5 / 255.0)] = 1.0
