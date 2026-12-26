@@ -28,6 +28,8 @@ from PIL import Image, ImageTk
 from regions import sprite_at
 from review import approve
 
+STRIP_PIXELS = 1 << 15
+
 
 def display_path(path):
     return str(path.relative_to(SHEETS) if path.is_relative_to(SHEETS) else path)
@@ -49,6 +51,18 @@ def render(rgba, old, proposal, draft, mode, *, tint="Overlay"):
     """Composite only the visible viewport."""
     if mode == "Draft mask":
         return draft
+    # Every pixel is independent, so short strips only keep the float temporaries small.
+    height, width = rgba.shape[:2]
+    rows = max(1, STRIP_PIXELS // width)
+    out = np.empty((height, width, 3), np.uint8)
+    for top in range(0, height, rows):
+        strip = np.s_[top : top + rows]
+        layers = (None if a is None else a[strip] for a in (old, proposal, draft))
+        out[strip] = composite(rgba[strip], *layers, mode, tint)
+    return out
+
+
+def composite(rgba, old, proposal, draft, mode, tint):
     layer = None
     if mode not in ("Original", "Difference"):
         layer = {"Existing": old, "Draft": draft}.get(mode, proposal)
@@ -73,6 +87,7 @@ class Desk:
         root.geometry("1220x820")
         root.minsize(940, 720)
         self.result = None
+        self.shrunk, self.shrunk_view = [], None
         self.busy = self.dirty = False
         self.history = []
         self.paths = discover()
@@ -435,6 +450,7 @@ class Desk:
 
     def open(self, result):
         self.result = result
+        self.shrunk = []
         self.index = -1
         self.tiles = result.tiles
         self.position.set(f"{len(self.tiles)} regions")
@@ -534,14 +550,23 @@ class Desk:
             return
         size = (max(1, round((end_x - x) * s)), max(1, round((end_y - y) * s)))
 
+        # Zoomed out, the result's layers only need shrinking again when the view moves.
+        shrunk_view = (x, y, end_x, end_y, size)
+        if self.shrunk_view != shrunk_view:
+            self.shrunk, self.shrunk_view = [], shrunk_view
+
         def crop(a):
             if a is None:
                 return None
-            return cv2.resize(
-                a[y:end_y, x:end_x],
-                size,
-                interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_NEAREST,
-            )
+            if s >= 1:
+                return a[y:end_y, x:end_x]
+            for source, small in self.shrunk:
+                if source is a:
+                    return small
+            small = cv2.resize(a[y:end_y, x:end_x], size, interpolation=cv2.INTER_AREA)
+            if a is not self.draft:  # Strokes edit the draft in place.
+                self.shrunk.append((a, small))
+            return small
 
         mode = self.mode.get()
         proposal_src = {"Before edges": r.coarse, "Before filter": r.unfiltered}.get(
@@ -555,6 +580,8 @@ class Desk:
             mode,
             tint=self.tint.get(),
         )
+        if s >= 1:  # Composite each source texel once, then enlarge the finished pixels.
+            view = cv2.resize(view, size, interpolation=cv2.INTER_NEAREST)
         self.photo = ImageTk.PhotoImage(Image.fromarray(view))
         c.create_image(self.left + x * s, self.top + y * s, anchor="nw", image=self.photo)
         if self.index >= 0:
@@ -748,6 +775,7 @@ class Desk:
             return
         self.dirty = False
         self.result = None
+        self.shrunk = []
         self.canvas.delete("all")
         self.history.clear()
         self.position.set("No region selected")
