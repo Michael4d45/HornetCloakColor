@@ -36,7 +36,7 @@ namespace HornetCloakColor.Client
                     postfix: new HarmonyMethod(AccessTools.Method(typeof(MapMaskHarmonyPatcher), nameof(GameMap_PositionCompassAndCorpse_Postfix))));
             }
 
-            var wideMapType = AccessTools.TypeByName("InventoryWideMap");
+            var wideMapType = FindWideMapType(typeof(GameMap).Assembly);
             if (wideMapType != null)
             {
                 _wideMapType = wideMapType;
@@ -101,6 +101,22 @@ namespace HornetCloakColor.Client
             {
                 Log.Warn($"MapMaskHarmonyPatcher: wide-map tint failed: {ex.Message}");
             }
+        }
+
+        // TypeByName lists the types of each loaded assembly until one matches (about 100 ms at startup).
+        internal static Type? FindWideMapType(Assembly gameAssembly)
+        {
+            Type? type = null;
+            try
+            {
+                type = gameAssembly.GetType("InventoryWideMap");
+            }
+            catch
+            {
+                // Mono throws when the type exists but cannot load. TypeByName skips such types.
+            }
+
+            return type ?? AccessTools.TypeByName("InventoryWideMap");
         }
 
         internal static FieldInfo? FindCompassField(Type type) =>
