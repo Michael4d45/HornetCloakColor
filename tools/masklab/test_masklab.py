@@ -80,6 +80,28 @@ class MaskLabTests(unittest.TestCase):
             Image.fromarray(art).save(self.a)
             self.assertEqual(review(self.profile, self.a, quiet).reviewed_matches, 0)
 
+    def test_proposal_only_review_matches_the_full_review(self):
+        build(self.profile, [self.a, self.b], quiet)
+        unlabelled = self.pair("new", 2)
+        mask_path(unlabelled).unlink()
+        self.mask[0, :9] = 7  # labels under zero alpha carry over
+        self.pair("a")
+        rejected = np.zeros(self.mask.shape, bool)
+        rejected[20:24, 20:30] = True
+        for source in (self.a, unlabelled):
+            with patch("model.detect", return_value=rejected):
+                full = review(self.profile, source, quiet)
+                fast = review(
+                    self.profile, source, quiet, pair=read_pair(source), proposal_only=True
+                )
+            self.assertTrue(full.proposal.any())
+            self.assertFalse(full.proposal[rejected].any())
+            for name in ("proposal", "unfiltered", "old", "rgba"):
+                np.testing.assert_array_equal(getattr(fast, name), getattr(full, name))
+            self.assertEqual(fast.held_out, full.held_out)
+            self.assertTrue(full.tiles)
+            self.assertIsNone(fast.color_checks)
+
     def test_duplicate_holdout_and_unseen_sheet(self):
         alias = self.pair("alias")
         records = build(self.profile, [self.a, alias, self.b], quiet)

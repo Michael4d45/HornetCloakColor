@@ -174,6 +174,15 @@ class NeuralTests(unittest.TestCase):
         self.assertIsNotNone(res.baseline)
         self.assertEqual(int(res.proposal[64:84, 60:84].sum()), 0)
 
+        # Leaving out the rankings must not change the mask.
+        full = model.review(v8_res, s1, progress=lambda _: None)
+        fast = model.review(
+            v8_res, s1, progress=lambda _: None, pair=model.read_pair(s1), proposal_only=True
+        )
+        np.testing.assert_array_equal(fast.proposal, full.proposal)
+        self.assertTrue(full.tiles)
+        self.assertIsNone(fast.color_checks)
+
     def test_v8_residual_review_enforces_rectangle_exclusion_on_neural_additions(self):
         from unittest.mock import patch
 

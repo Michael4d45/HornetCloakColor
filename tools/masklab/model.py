@@ -506,7 +506,10 @@ def review(
     refine_edges=True,
     refine_motion=True,
     use_decisions=True,
+    pair=None,
+    proposal_only=False,
 ):
+    """Pass a loaded read_pair as pair. Use proposal_only to leave out scores and rankings."""
     return _review_core(
         profile,
         source,
@@ -515,6 +518,8 @@ def review(
         refine_edges=refine_edges,
         refine_motion=refine_motion,
         use_decisions=use_decisions,
+        pair=pair,
+        proposal_only=proposal_only,
     )[0]
 
 
@@ -528,9 +533,11 @@ def _review_core(
     refine_motion=True,
     use_decisions=True,
     profile_name=None,
+    pair=None,
+    proposal_only=False,
 ):
     name = profile_name or Path(profile).stem
-    rgba, old = read_pair(source)
+    rgba, old = pair or read_pair(source)
     visible = rgba[:, :, 3] > 0
     if profile_version(profile) == 8:
         import neural
@@ -549,6 +556,8 @@ def _review_core(
                 refine_motion=refine_motion,
                 use_decisions=use_decisions,
                 profile_name=name,
+                pair=(rgba, old),
+                proposal_only=True,
             )
             prior = base_res.proposal
         proposal, held_out = neural.predict_profile(profile, rgba, progress, prior=prior)
@@ -648,15 +657,10 @@ def _review_core(
         proposal[~visible] = old[~visible]
         if coarse is not None:
             coarse[~visible] = old[~visible]
-    unfiltered = baseline = None
+    unfiltered = None
     if rejected is not None:
         unfiltered = proposal.copy()
-        baseline = compare(old, unfiltered, visible)
         proposal[rejected] = 0
-    edge_tiles = None
-    if coarse is not None:
-        refined = unfiltered if unfiltered is not None else proposal
-        edge_tiles = review_tiles(coarse, refined, visible)
     result = Review(
         source=source,
         profile=name,
@@ -664,22 +668,27 @@ def _review_core(
         old=old,
         proposal=proposal,
         held_out=held_out,
-        metrics=compare(old, proposal, visible),
-        tiles=review_tiles(old, proposal, visible),
+        metrics=None,
+        tiles=[],
         unfiltered=unfiltered,
-        baseline=baseline,
-        filtered_tiles=review_tiles(unfiltered, proposal, visible)
-        if unfiltered is not None
-        else None,
         coarse=coarse,
         swirl_count=swirl_count,
-        edge_tiles=edge_tiles,
-        errors=edge_errors(old, proposal, rgba[:, :, 3]),
         reviewed_matches=matches,
         flash_count=flash_count,
-        tint_tiles=tint_tiles(rgba, old, proposal),
         motion_count=motion_count,
         motion_active=motion_active,
-        color_checks=colors.rank(rgba, old, proposal),
     )
+    if proposal_only:
+        return result, rejected
+    result.metrics = compare(old, proposal, visible)
+    result.tiles = review_tiles(old, proposal, visible)
+    if unfiltered is not None:
+        result.baseline = compare(old, unfiltered, visible)
+        result.filtered_tiles = review_tiles(unfiltered, proposal, visible)
+    if coarse is not None:
+        refined = unfiltered if unfiltered is not None else proposal
+        result.edge_tiles = review_tiles(coarse, refined, visible)
+    result.errors = edge_errors(old, proposal, rgba[:, :, 3])
+    result.tint_tiles = tint_tiles(rgba, old, proposal)
+    result.color_checks = colors.rank(rgba, old, proposal)
     return result, rejected

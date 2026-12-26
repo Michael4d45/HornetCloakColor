@@ -5,8 +5,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import model
 import numpy as np
 import safety
+from PIL import Image
 
 
 class SafetyTests(unittest.TestCase):
@@ -244,3 +246,157 @@ class SafetyTests(unittest.TestCase):
             res = safety.audit("old", "new", [aliased_source], self.root, self.index, lambda _: None)
         self.assertEqual(res["worse_sprites"], 0)
         self.assertEqual(res["new_flags"], [])
+
+
+class IdenticalSheetTests(unittest.TestCase):
+    """Reusing an answer for identical sheets must report what separate checks of each would."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.sheets = self.root / "sheets"
+        self.index = self.root / "clips.json"
+        self.art = np.full((48, 72, 4), [80, 80, 80, 255], np.uint8)
+        self.art[10:38, 12:56, :3] = [150, 40, 65]
+        self.art[:5, :, 3] = 0
+        self.mask = np.zeros((48, 72), np.uint8)
+        self.mask[10:38, 12:56] = 255
+
+    def sheet(self, name, *, shift=0, art=None, mask=None, folder="sheets"):
+        source = self.root / folder / (name + "-original.png")
+        source.parent.mkdir(exist_ok=True)
+        art, mask = self.art if art is None else art, self.mask if mask is None else mask
+        Image.fromarray(np.roll(art, shift, axis=1)).save(source)
+        Image.fromarray(np.roll(mask, shift, axis=1)).save(model.mask_path(source))
+        return source
+
+    def build_regressed(self, target, *_):
+        """Train on swapped labels, so the profile marks background and misses the cloak."""
+        sources = [
+            self.sheet(str(k), shift=k, mask=255 - self.mask, folder="wrong") for k in (5, 6)
+        ]
+        return model.build(target, sources, lambda _: None)
+
+    def audit(self, paths, previous="old", candidate="new"):
+        return safety.audit(previous, candidate, paths, self.sheets, self.index, lambda _: None)
+
+    def test_copies_match_separate_audits(self):
+        other = self.mask.copy()
+        other[10:20] = 128
+        hidden = self.art.copy()
+        hidden[0, 0, 0] = 1
+        recolored = self.art.copy()
+        recolored[20, 20] = [90, 90, 90, 255]
+        paths = [
+            self.sheet("c1", art=recolored),  # same mask, different artwork
+            self.sheet("b1", art=hidden),  # differs only under zero alpha
+            self.sheet("a1"),
+            self.sheet("a2"),
+            self.sheet("a3"),
+            self.sheet("a4", mask=other),  # same artwork, different saved mask
+            self.sheet("a5", mask=np.zeros_like(other)),  # same artwork, not labelled
+            self.sheet("a6", mask=other),
+            self.sheet("d1", shift=1),
+            self.sheet("e1"),  # another copy of the first sheet, away from the others
+        ]
+        # The previous profile holds the copied sheet out as training data. The candidate does not.
+        previous = self.root / "previous" / "Example.npz"
+        candidate = self.root / "candidate" / "Example.npz"
+        model.build(previous, [paths[2], paths[8]], lambda _: None)
+        self.build_regressed(candidate)
+        separate = [self.audit([p], previous, candidate) for p in paths]
+        with patch.object(safety, "review", wraps=model.review) as review:
+            result = self.audit(paths, previous, candidate)
+        self.assertEqual(result["sheets"], [row for r in separate for row in r["sheets"]])
+        labelled = [str(p.resolve()) for p in paths if p != paths[6]]
+        self.assertEqual([row["source"] for row in result["sheets"]], labelled)
+        self.assertEqual(result["worse_sprites"], sum(r["worse_sprites"] for r in separate))
+        self.assertEqual(result["worse_sprites"], len(labelled))
+        # Only a2, a3 and a6 match the sheet checked before them. The unlabelled a5 is skipped.
+        checked = [Path(c.args[1]).name[:2] for c in review.call_args_list]
+        self.assertEqual(sorted(checked), sorted(["a1", "a4", "b1", "c1", "d1", "e1"] * 2))
+
+    def test_animation_flags_come_from_the_frames_of_each_copy(self):
+        a, b = self.sheet("a"), self.sheet("b")
+        blank = self.sheet("c", mask=np.zeros_like(self.mask))
+        clips = [
+            {
+                "name": source.name,
+                "fps": 24,
+                "frames": [
+                    {"sheet": source.name, "box": [x, 5, x + 30, 48], "origin": [0, 0]}
+                    for x in boxes
+                ],
+            }
+            for source, boxes in ((a, (1, 2)), (b, (0, 40)), (blank, (0, 40)))
+        ]
+        self.index.write_text(json.dumps({"clips": clips}))
+
+        def review(profile, *_, pair, **__):
+            # Only the candidate drops the cloak on the right side.
+            mask = np.where(pair[0][:, :, 3] > 0, np.uint8(255), np.uint8(0))
+            if profile == "new":
+                mask[:, 40:] = 0
+            return SimpleNamespace(proposal=mask)
+
+        with (
+            patch.object(safety, "training_paths", return_value=[]),
+            patch.object(safety, "review", side_effect=review),
+        ):
+            result = self.audit([a, b, blank])
+        self.assertEqual([Path(r["source"]).name for r in result["sheets"]], [a.name, b.name])
+        self.assertEqual({f["clip"] for f in result["new_flags"]}, {b.name, blank.name})
+
+    def test_broken_copy_still_blocks_validation(self):
+        copies = [self.sheet(name) for name in "abc"]
+        mask = model.mask_path(copies[1])
+        good = {p: p.read_bytes() for p in (copies[1], mask)}
+
+        def check(message, required=()):
+            with (
+                patch.object(safety, "training_paths", return_value=required),
+                patch.object(
+                    safety, "review", return_value=SimpleNamespace(proposal=self.mask)
+                ) as review,
+                self.assertRaisesRegex((OSError, ValueError), message),
+            ):
+                self.audit(copies)
+            self.assertEqual(review.call_count, 2)  # the first copy was fine
+            for path, data in good.items():
+                path.write_bytes(data)
+
+        copies[1].write_bytes(b"")
+        check("cannot identify")
+        Image.fromarray(self.mask[:-1]).save(mask)
+        check("Size mismatch")
+        mask.unlink()
+        check("mask unavailable", required=[copies[1]])
+
+    def test_regressed_candidate_is_rejected_with_every_copy_listed(self):
+        paths = [*(self.sheet(name) for name in "abc"), self.sheet("d", shift=1)]
+        live = self.root / "Example.npz"
+
+        def train():
+            safety.train(
+                live,
+                paths,
+                lambda _: None,
+                work=self.root / "work",
+                sheets=self.sheets,
+                index=self.index,
+            )
+
+        train()
+        before = live.read_bytes()
+        with (
+            patch.object(safety, "build", side_effect=self.build_regressed),
+            self.assertRaisesRegex(ValueError, "Profile unchanged"),
+        ):
+            train()
+        self.assertEqual(live.read_bytes(), before)
+        report = json.loads(max((self.root / "work").rglob("checks.json")).read_text())
+        self.assertEqual(report["status"], "rejected")
+        self.assertEqual([r["source"] for r in report["sheets"]], [str(p.resolve()) for p in paths])
+        self.assertEqual(report["worse_sprites"], len(paths))
+        train()  # an unchanged retrain still passes

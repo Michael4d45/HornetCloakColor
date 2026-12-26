@@ -22,6 +22,7 @@ from model import (
     WORK,
     build,
     discover,
+    fingerprint,
     mask_path,
     read_pair,
     review,
@@ -104,28 +105,36 @@ def audit(previous, candidate, paths, sheets, index, progress):
             frames.setdefault(path, {})[animation.key(f)] = f
     paths = [Path(p).resolve() for p in paths]
     images, rows, seen = {}, [], set()
+    checked = None
+
+    def predict(profile, source, pair):
+        return review(profile, source, lambda _: None, pair=pair, proposal_only=True).proposal
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         for i, path in enumerate(paths, 1):
-            rgba, expected = read_pair(path)
+            pair = rgba, expected = read_pair(path)
             if expected is None and path in required:
                 raise ValueError(f"Previous training mask unavailable for {path}")
             if expected is None and path not in frames:
                 continue
             progress(f"Checking sheet {i}/{len(paths)}   {path.parent.name}/{path.name}")
 
-            def predict(profile, source=path):
-                return review(profile, source, lambda _: None).proposal
-
-            before, after = pool.map(predict, (previous, candidate))
+            # Predictions depend on the artwork and saved mask, never on the path. Copies of a sheet
+            # usually sort together, so reusing the last answer avoids storing masks for all sheets.
+            pixels = fingerprint(rgba), None if expected is None else fingerprint(expected)
+            if pixels != checked:
+                before, after = pool.map(predict, (previous, candidate), [path] * 2, [pair] * 2)
+                if expected is not None:
+                    changes = compare_sprites(rgba, expected, before, after)
+                checked = pixels
             if expected is not None:
-                changes = compare_sprites(rgba, expected, before, after)
                 rows.append({"source": str(path), "changes": changes})
             for k, f in frames.get(path, {}).items():
                 if f["sheet"] in sizes and list(rgba.shape[1::-1]) != sizes[f["sheet"]]:
                     raise ValueError(f"Outdated animation index for {path}")
                 images[k] = tuple(animation.unpack(im, f) for im in (rgba, before, after))
                 seen.add(path)
-            del before, after, rgba, expected
+            del pair, rgba, expected
     if frames.keys() - seen:
         raise ValueError("Indexed artwork missing. Refresh the clip index before retraining.")
     added = []
