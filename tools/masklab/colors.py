@@ -57,12 +57,37 @@ def render(rgba, mask, color):
     return np.rint(np.clip(rgb, 0, 255)).astype(np.uint8)
 
 
+def peak_changes(pixels):
+    """Largest absolute tint_delta channel for each check, computed one channel at a time."""
+    *rgb, alpha = pixels.T.astype(np.float32, order="C")
+    value = np.maximum.reduce(rgb)
+    low_rgb = np.minimum.reduce(rgb)
+    overlay = np.maximum(0, value - (value - low_rgb) / UNMIX_SAT)
+    cloak_v = np.maximum(0, value - overlay)
+    cloak_min = np.maximum(0, low_rgb - overlay)
+    alpha /= 255
+    for color in CHECKS:
+        sat, brightness, high = PRESETS[color]
+        peak = np.minimum(255, cloak_v * brightness)
+        top = rest = np.minimum(255, peak + overlay)
+        if sat:
+            low = np.maximum(0, cloak_v - sat * (cloak_v - cloak_min))
+            if brightness != 1:
+                low *= peak / np.maximum(cloak_v, 1e-6)
+            rest = np.minimum(255, low + overlay)
+        change = [abs((top if k == high else rest) - channel) for k, channel in enumerate(rgb)]
+        yield np.maximum.reduce(change) * alpha
+
+
 def impacts(pixels, weights):
     """One maximum channel change per color and pixel, in 8-bit RGB units."""
-    return {
-        color: np.abs(tint_delta(pixels[None], color)[0]).max(axis=1) * weights / 255
-        for color in CHECKS
-    }
+    peaks = np.empty((len(CHECKS), len(pixels)), np.float32)
+    # Short runs keep the temporaries in the CPU cache.
+    for start in range(0, len(pixels), 16384):
+        part = np.s_[start : start + 16384]
+        for row, change in zip(peaks, peak_changes(pixels[part])):
+            row[part] = change
+    return {color: row * weights / 255 for color, row in zip(CHECKS, peaks)}
 
 
 def rank(rgba, old, proposal):
