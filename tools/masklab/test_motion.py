@@ -152,6 +152,24 @@ class ColorTests(unittest.TestCase):
         self.assertGreater(green[1], green[0] + 35)
         self.assertAlmostEqual(green[0], green[2], places=3)
 
+    def test_impacts_equal_the_strongest_tint_delta_channel(self):
+        rng = np.random.default_rng(0)
+        # Longer than one internal run, with gray ties, each strongest channel and every alpha.
+        pixels = rng.integers(0, 256, (40_001, 4), np.uint8)
+        pixels[:256, :3] = np.arange(256)[:, None]
+        pixels[256:512, 3] = np.arange(256)
+        for dtype in (np.uint8, np.int16, np.int64, np.float32):
+            weights = rng.integers(0, 256, len(pixels)).astype(dtype)
+            for count in (0, 1, len(pixels)):
+                part, scale = pixels[:count], weights[:count]
+                actual = colors.impacts(part, scale)
+                self.assertEqual(tuple(actual), colors.CHECKS)
+                for color, values in actual.items():
+                    delta = np.abs(colors.tint_delta(part[None], color)[0])
+                    expected = delta.max(axis=1) * scale / 255
+                    self.assertEqual(values.dtype, expected.dtype)
+                    np.testing.assert_array_equal(values, expected)
+
     def test_ranks_isolated_visible_regions_and_handles_new_sheets(self):
         a = np.zeros((35, 42, 4), np.uint8)
         a[:, :35] = [200, 100, 100, 10]
