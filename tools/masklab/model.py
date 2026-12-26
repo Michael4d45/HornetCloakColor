@@ -389,8 +389,14 @@ def review_tiles(old, proposal, visible):
 
 
 def _rank_tiles(scores):
-    sums = np.add.reduceat(scores, np.arange(0, scores.shape[0], TILE), axis=0)
-    sums = np.add.reduceat(sums, np.arange(0, scores.shape[1], TILE), axis=1)
+    # Summing each strip first avoids a slow reduceat over the full atlas.
+    columns = np.arange(0, scores.shape[1], TILE)
+    sums = np.array(
+        [
+            np.add.reduceat(scores[top : top + TILE].sum(axis=0), columns)
+            for top in range(0, len(scores), TILE)
+        ]
+    )
     return [
         (int(x) * TILE, int(y) * TILE)
         for y, x in sorted(zip(*np.nonzero(sums)), key=lambda p: sums[p], reverse=True)
@@ -404,9 +410,16 @@ def tint_tiles(rgba, old, proposal):
     scores = cv2.absdiff(old, proposal)
     for top in range(0, len(scores), TILE):
         strip = scores[top : top + TILE]
-        if strip.any():
-            impact = np.abs(tint_delta(rgba[top : top + TILE])).max(axis=2)
+        pixels = rgba[top : top + TILE]
+        changed = strip > 0
+        count = np.count_nonzero(changed)
+        # Gathering changed pixels only pays off while they are a minority.
+        if count > strip.size // 2:
+            impact = np.abs(tint_delta(pixels)).max(axis=2)
             strip[:] = np.rint(strip * impact / 255)
+        elif count:
+            impact = np.abs(tint_delta(pixels[changed][None])[0]).max(axis=1)
+            strip[changed] = np.rint(strip[changed] * impact / 255)
     return _rank_tiles(scores)
 
 
